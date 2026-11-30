@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Private S3 storage for nightly database backups, and a permission that lets
+  the existing EC2 role upload to it but not read or delete backups.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  ServerRoleName:
+    Type: String
+    Default: Project1Ec2SsmRole
+    Description: Existing role attached to the EC2 server.
+
+Resources:
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    # Deleting the stack must never delete the backups.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Keeps database backups outside the EC2 server.
+        must: Stay private, encrypted and versioned.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-backups
+            Status: Enabled
+            Prefix: daily/
+            ExpirationInDays: 14
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 14
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: remove-leftover-delete-markers
+            Status: Enabled
+            Prefix: daily/
+            ExpiredObjectDeleteMarker: true
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub "${BackupBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  ServerUploadPolicy:
+    Type: AWS::IAM::RolePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Lets the server's existing role upload backups.
+        must: Never allow reading or deleting backups.
+    Properties:
+      RoleName: !Ref ServerRoleName
+      PolicyName: upload-backups-only
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:PutObject
+            Resource: !Sub "${BackupBucket.Arn}/daily/*"
+
+Outputs:
+  BucketName:
+    Value: !Ref BackupBucket
