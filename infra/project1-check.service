@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Project 1 disk space and readiness
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/project1-check.env
+ExecStart=/usr/local/bin/project1-check
+TimeoutStartSec=120
