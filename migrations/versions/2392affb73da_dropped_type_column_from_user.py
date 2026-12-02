@@ -5,10 +5,8 @@ Revises: 6ac5ca5c424c
 Create Date: 2026-09-24 15:37:14.460446
 
 """
-from alembic import op
 import sqlalchemy as sa
-
-
+from alembic import op
 
 revision = '2392affb73da'
 down_revision = '6ac5ca5c424c'

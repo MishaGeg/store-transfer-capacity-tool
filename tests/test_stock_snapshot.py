@@ -3,6 +3,7 @@ from datetime import datetime
 from models import StockSnapshot, Store, db
 from stock_snapshot import validate_stock_data, write_stock_data
 
+
 class FakeSheet:
     def __init__(self, rows):
         self.rows = rows

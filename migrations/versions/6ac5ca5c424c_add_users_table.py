@@ -5,10 +5,8 @@ Revises: daad63f48f98
 Create Date: 2026-09-23 17:07:49.826827
 
 """
-from alembic import op
 import sqlalchemy as sa
-
-
+from alembic import op
 
 revision = '6ac5ca5c424c'
 down_revision = 'daad63f48f98'

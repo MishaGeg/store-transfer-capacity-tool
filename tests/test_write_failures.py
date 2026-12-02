@@ -1,12 +1,12 @@
 from datetime import datetime
 from io import BytesIO
 
-from openpyxl import Workbook
 import pytest
+from openpyxl import Workbook
 from sqlalchemy.exc import SQLAlchemyError
 
-from models import PlannedTransfer, StockSnapshot, Store, db
 import stock_snapshot
+from models import PlannedTransfer, StockSnapshot, Store, db
 
 
 def fail_commit():

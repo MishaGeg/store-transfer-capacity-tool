@@ -39,6 +39,8 @@ jobs:
             requirements-dev.txt
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
+      - name: Lint with Ruff
+        run: ruff check --output-format=github .
       - name: Upgrade an empty PostgreSQL database to head
         run: python -m flask --app app db upgrade head
       - name: Run pytest against a separate database

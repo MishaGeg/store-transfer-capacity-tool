@@ -1,7 +1,7 @@
-from models import Store
 from flask import Blueprint, jsonify
-from permissions import supply_chain_required
 
+from models import Store
+from permissions import supply_chain_required
 
 stores_bp = Blueprint("stores", __name__)
 

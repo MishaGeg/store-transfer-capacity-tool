@@ -1,15 +1,15 @@
-from models import StockSnapshot, db
 from datetime import datetime
-from openpyxl import load_workbook
-from defusedxml.common import DefusedXmlException
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
-from models import  Store
-from flask import Blueprint, request, render_template, jsonify, current_app
+
+from defusedxml.common import DefusedXmlException
+from flask import Blueprint, current_app, jsonify, render_template, request
+from openpyxl import load_workbook
 from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
-from permissions import supply_chain_required
 
+from models import StockSnapshot, Store, db
+from permissions import supply_chain_required
 
 CAT_1_COL = 0
 BRAND_1_COL = 3

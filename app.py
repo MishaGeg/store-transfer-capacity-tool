@@ -1,20 +1,23 @@
-from flask import Flask, jsonify, redirect, request, session
-from dotenv import load_dotenv
 import os
-from models import db, User
-from flask_migrate import Migrate
-from transfers import transfers_bp
-from capacities import capacities_bp
-from stock_snapshot import stock_snapshot_bp
-from stores import stores_bp
-from user import auth_bp
-from flask_login import LoginManager
 from datetime import timedelta
-from flask_wtf.csrf import CSRFProtect, CSRFError
-from extensions import limiter
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, redirect, request, session
+from flask_login import LoginManager
+from flask_migrate import Migrate
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.middleware.proxy_fix import ProxyFix
+
+from capacities import capacities_bp
+from extensions import limiter
+from models import User, db
+from stock_snapshot import stock_snapshot_bp
+from stores import stores_bp
+from transfers import transfers_bp
+from user import auth_bp
+
 load_dotenv()
 
 app = Flask(__name__)

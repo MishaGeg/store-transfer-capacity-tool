@@ -1,6 +1,5 @@
-from models import Store, db
 from app import app
-
+from models import Store, db
 
 STORES = [
     ("ShoeGal_ Chavch", "store"),

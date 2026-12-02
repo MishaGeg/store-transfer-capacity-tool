@@ -1,5 +1,7 @@
 import os
+
 from dotenv import load_dotenv
+
 from models import User, db
 
 load_dotenv()
@@ -11,7 +13,6 @@ os.environ["RATELIMIT_STORAGE_URI"] = "memory://"
 import pytest
 
 from app import app
-from models import db
 from extensions import limiter
 
 

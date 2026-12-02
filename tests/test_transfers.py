@@ -1,7 +1,10 @@
-from models import Store, db, PlannedTransfer
 from datetime import datetime, timedelta
-import transfers
+
 import pytest
+
+import transfers
+from models import PlannedTransfer, Store, db
+
 
 def test_create_transfer_empty_list(logged_in_client):
     response = logged_in_client.post("/transfers", json={"transfers": []})

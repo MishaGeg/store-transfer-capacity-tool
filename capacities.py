@@ -1,8 +1,8 @@
-from flask import Blueprint, jsonify, render_template, request, current_app
+from flask import Blueprint, current_app, jsonify, render_template, request
 from sqlalchemy.exc import SQLAlchemyError
+
 from catalog import get_brand_group_names
 from models import BrandCapacity, Store, db
-
 from permissions import supply_chain_required
 
 capacities_bp = Blueprint("capacities", __name__)

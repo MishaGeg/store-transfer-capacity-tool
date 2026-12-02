@@ -1,9 +1,9 @@
-from io import BytesIO
 import re
 import time
+from io import BytesIO
 
-from openpyxl import Workbook
 import pytest
+from openpyxl import Workbook
 
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, User, db
 

@@ -1,7 +1,13 @@
 from datetime import datetime, timedelta
+
 import pytest
 
-from catalog import get_brands_by_age_group, get_brand_age_group_pairs, get_brand_group, get_brand_group_names
+from catalog import (
+    get_brand_age_group_pairs,
+    get_brand_group,
+    get_brand_group_names,
+    get_brands_by_age_group,
+)
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
 
 

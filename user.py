@@ -1,10 +1,12 @@
-from flask import Blueprint, request, render_template, session, current_app
-from models import User, db
-from flask_login import login_user, logout_user
-import click
 from getpass import getpass
+
+import click
+from flask import Blueprint, current_app, render_template, request, session
+from flask_login import login_user, logout_user
 from sqlalchemy.exc import SQLAlchemyError
+
 from extensions import limiter
+from models import User, db
 
 auth_bp = Blueprint("auth", __name__)
 

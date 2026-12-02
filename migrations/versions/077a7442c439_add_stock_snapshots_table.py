@@ -5,10 +5,8 @@ Revises: 33ab86f08e60
 Create Date: 2026-08-13 14:42:41.645839
 
 """
-from alembic import op
 import sqlalchemy as sa
-
-
+from alembic import op
 
 revision = '077a7442c439'
 down_revision = '33ab86f08e60'

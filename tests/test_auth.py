@@ -1,4 +1,5 @@
-from models import db, User
+from models import User, db
+
 
 def test_login_success(client):
     user = User(username="testuser", role="supply_chain")

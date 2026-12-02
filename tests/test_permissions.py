@@ -2,7 +2,6 @@ import pytest
 
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, User, db
 
-
 MANAGEMENT_REQUESTS = [
     ("GET", "/transfers-page"),
     ("GET", "/transfer-options?brand=ECCO&segment=ADULTS"),

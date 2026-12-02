@@ -1,12 +1,19 @@
-from flask import Blueprint, request, jsonify, render_template, current_app
-from models import BrandCapacity, PlannedTransfer, StockSnapshot, db, Store
 from datetime import datetime, timedelta
-from permissions import supply_chain_required
+
+from flask import Blueprint, current_app, jsonify, render_template, request
+from flask_login import login_required
 from sqlalchemy import tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
-from catalog import AGE_GROUPS, get_brand_age_group_pairs, get_brand_group, get_brands_by_age_group
-from flask_login import login_required
+
+from catalog import (
+    AGE_GROUPS,
+    get_brand_age_group_pairs,
+    get_brand_group,
+    get_brands_by_age_group,
+)
+from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
+from permissions import supply_chain_required
 
 transfers_bp = Blueprint("transfers", __name__)
 
