@@ -7,7 +7,7 @@ def test_login_success(client):
     db.session.commit()
     response = client.post("/login", json={"username" : "testuser", "password" : "test123"})
     assert response.status_code == 200
-    response.get_json()["message"] == "Login successful"
+    assert response.get_json()["message"] == "Login successful"
 
 def test_login_wrong_password(client):
     user = User(username="testuser", role="supply_chain")

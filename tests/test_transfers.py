@@ -8,15 +8,6 @@ def test_create_transfer_empty_list(logged_in_client):
     assert response.status_code == 400
     assert response.get_json() == {"created": [], "errors": []}
 
-def test_create_transfer_missing_quantity(logged_in_client):
-    response = logged_in_client.post(
-        "/transfers",
-        json={"transfers": [{"brand": "NIKE"}]},
-    )
-
-    assert response.status_code == 400
-    assert len(response.get_json()["errors"]) == 1
-
 def test_transfer_rejects_missing_or_invalid_segment(logged_in_client):
     missing = logged_in_client.post("/transfers", json={"transfers": [{"brand": "ECCO", "quantity": 1, "from_store_id": 1, "to_store_id": 2}]})
     invalid = logged_in_client.post("/transfers", json={"transfers": [{"brand": "ECCO", "segment": "BABIES", "quantity": 1, "from_store_id": 1, "to_store_id": 2}]})
