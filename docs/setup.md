@@ -1,6 +1,6 @@
 # Local setup
 
-[Project overview](../README.md) · [Sample walkthrough](../README.md#try-it-with-sample-stock)
+[Project overview](../README.md) · [Sample walkthrough](../README.md#quick-start)
 
 ## Prerequisites
 
@@ -192,7 +192,7 @@ docker compose run --rm --entrypoint python migrate -m flask --app app auth crea
 These commands use the database configured in the `migrate` service. Seeding a
 fresh database creates 25 stores and 2 warehouses. The account command prompts
 for a password and confirmation. The two example accounts let you try both sides
-of the [sample transfer](../README.md#try-it-with-sample-stock).
+of the [sample transfer](../README.md#quick-start).
 
 For a local Python setup, start by running:
 
