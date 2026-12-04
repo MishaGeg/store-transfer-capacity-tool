@@ -61,3 +61,75 @@ Recorded on 2026-12-03, before business data was loaded:
 - Local dumps older than 14 days are deleted at the end of each run.
 - Dump files are owned by `root` with mode `-rw-------`, so reading one needs `sudo`.
 - A valid dump starts with the bytes `PGDMP`: `sudo head -c 5 <file>; echo`.
+
+## Site check is down
+
+The site check ([infra/check.sh](../infra/check.sh)) runs every 5 minutes from
+`project1-check.timer`. It pings the Healthchecks.io check `project1-site` only
+if disk use is below 80% and the public `/ready` URL answers. The alert fires
+after 10 minutes without a ping.
+
+Start by reading the last half hour:
+
+```bash
+sudo journalctl -u project1-check.service --since "30 min ago"
+```
+
+> [!NOTE]
+> Here `-u` is correct: unlike the backup, the check does not use the AWS CLI,
+> so no lines are logged under another unit. `sudo` is still required.
+
+A healthy run prints `Checks passed: disk 38%, site ready` and
+`Deactivated successfully`, all within one second. Otherwise, match the last
+error line to one of the cases below.
+
+For cases C to E, start in the project folder with `docker compose ps` to see
+which container is down or unhealthy, then read its log with
+`docker compose logs --since 30m <service>`.
+
+### A. No lines in the last 30 minutes: the check never ran
+
+1. `uptime`: a reboot can explain a short gap; the timer starts again after boot.
+2. `systemctl list-timers project1-check.timer`: `NEXT` should be at most
+   5 minutes away. If the timer is missing, enable it with
+   `sudo systemctl enable --now project1-check.timer`.
+
+### B. `Disk check failed`
+
+1. `df -h /`: confirms how full the root disk is.
+2. `docker system df`: shows how much space images, containers and volumes use.
+   Old images are the usual cause; remove unused ones with
+   `docker image prune`. Never prune volumes: the database lives in one.
+
+### C. `curl: (22) ... 503`: the database or Redis
+
+Caddy and the app are up, but `/ready` could not read the database or the
+rate-limit store. Check the `db` and `redis` containers.
+
+### D. `curl: (22) ... 502`: the app
+
+Caddy is up but cannot reach Gunicorn. Check the `app` container.
+
+### E. `curl: (7)`: Caddy
+
+Nothing accepted the connection on port 443. Check the `caddy` container.
+
+### F. `curl: (28)`: timeout
+
+The request took longer than 10 seconds. Run `free -h`: the server has about
+900 MiB of RAM plus 1 GiB of swap, so heavy swap use points to memory pressure.
+Then check `docker compose ps` for restarting containers.
+
+### G. `Checks passed`, then a failure: the site is fine
+
+Disk and `/ready` both passed; only the Healthchecks.io ping failed. Unlike the
+backup, the ping has no fallback, so the whole run is marked as failed. A single
+failure can be ignored. If it repeats, check `PING_URL` in
+`/etc/project1-check.env`.
+
+### Healthy baseline
+
+Recorded on 2026-12-03:
+
+- Runs every 5 minutes and finishes within one second.
+- Disk use 38%.
