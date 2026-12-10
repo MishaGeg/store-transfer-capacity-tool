@@ -1120,7 +1120,11 @@
                 const { brand, segment } = selection;
                 const request = { brand, segment };
                 optionsRequest.current = request;
-                setOptionsResult({ ...request, status: "loading" });
+                setOptionsResult(prev =>
+                    prev?.brand === brand && prev.segment === segment && prev.data
+                        ? prev // same selection already on screen: keep it while refetching
+                        : { ...request, status: "loading" }
+                );
 
                 try {
                     const data = await apiFetch(
@@ -1377,6 +1381,38 @@
                 Object.keys(
                     currentErrors
                 ).length > 0;
+
+            // Shared by the submit button and the Enter key.
+            const canSubmit =
+                hasDrafts &&
+                !hasDraftErrors &&
+                !submitting &&
+                currentOptionsResult?.status === "ready";
+
+            // Cell to move away from after an Enter submit: { fromId, toIndex }.
+            const [focusAfter, setFocusAfter] =
+                useState(null);
+
+            // Runs after React has drawn the saved cell as locked, so the
+            // search below only sees cells that are still editable.
+            useEffect(() => {
+                if (!focusAfter) {
+                    return;
+                }
+
+                const rowInputs = document.querySelectorAll(
+                    `input[data-row="${focusAfter.fromId}"]`
+                );
+
+                const nextEmpty = [...rowInputs].find(
+                    input =>
+                        Number(input.dataset.col) > focusAfter.toIndex &&
+                        input.value === ""
+                );
+
+                nextEmpty?.focus();
+                setFocusAfter(null);
+            }, [focusAfter]);
 
 
 
@@ -2126,6 +2162,8 @@
                         });
                     }
 
+                    return createdKeys;
+
                 }
                 catch (error) {
 
@@ -2481,6 +2519,29 @@
                                     )
                             }
 
+                            onKeyDown={
+                                event => {
+                                    // event.repeat: holding Enter must not send the batch twice
+                                    if (
+                                        event.key === "Enter" &&
+                                        !event.repeat &&
+                                        canSubmit
+                                    ) {
+                                        event.preventDefault();
+                                        submitTransfers().then(
+                                            createdKeys => {
+                                                if (createdKeys?.has(key)) {
+                                                    setFocusAfter({ fromId, toIndex });
+                                                }
+                                            }
+                                        );
+                                    }
+                                }
+                            }
+
+                            data-row={fromId}
+                            data-col={toIndex}
+
                             inputMode="numeric"
 
                             aria-label={
@@ -2640,10 +2701,7 @@
                                     className="action-btn primary"
 
                                     disabled={
-                                        !hasDrafts ||
-                                        hasDraftErrors ||
-                                        submitting ||
-                                        currentOptionsResult?.status !== "ready"
+                                        !canSubmit
                                     }
 
                                     onClick={
