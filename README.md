@@ -67,7 +67,7 @@ Follow the [local setup guide](docs/setup.md) with a fresh, disposable database,
 | `seed.py` | Location seeding |
 | `templates/` | Jinja pages with inline styles and JavaScript |
 | `migrations/` | Alembic database schema history |
-| `infra/` | Backup and health-check scripts, systemd units, S3 CloudFormation template |
+| `infra/` | Production Caddy and Compose config, backup and health-check scripts, systemd units, S3 CloudFormation template |
 | `tests/` | pytest tests and database fixtures |
 
 </details>

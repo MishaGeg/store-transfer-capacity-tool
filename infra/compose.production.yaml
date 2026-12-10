@@ -1,0 +1,15 @@
+# Production overrides, loaded on EC2 through COMPOSE_FILE in .env:
+# COMPOSE_FILE=compose.yaml:infra/compose.production.yaml
+# Relative paths resolve from the project root, not from infra/.
+services:
+  caddy:
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:
