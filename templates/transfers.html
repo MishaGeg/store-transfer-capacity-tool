@@ -913,14 +913,14 @@
 
 
 
-        function loadSavedStoreIds() {
+        function loadSavedStoreIds(key = STORE_ORDER_KEY) {
 
             try {
 
                 const value =
                     JSON.parse(
                         localStorage.getItem(
-                            STORE_ORDER_KEY
+                            key
                         )
                     );
 
@@ -934,10 +934,10 @@
         }
 
 
-        function saveStoreIds(stores) {
+        function saveStoreIds(stores, key = STORE_ORDER_KEY) {
 
             localStorage.setItem(
-                STORE_ORDER_KEY,
+                key,
                 JSON.stringify(
                     stores.map(
                         store => Number(store.id)
@@ -1381,6 +1381,19 @@
 
 
 
+            const orderKey = `${STORE_ORDER_KEY}:${selectedSegment}:${selectedBrand}`;
+
+            const [ordersBySelection, setOrdersBySelection] =
+                useState({});
+
+            const orderedStores = useMemo(() => {
+                if (ordersBySelection[orderKey]) {
+                    return ordersBySelection[orderKey];
+                }
+                const saved = loadSavedStoreIds(orderKey);
+                return saved?.length ? applySavedOrder(stores, saved) : stores;
+            }, [stores, ordersBySelection, orderKey]);
+
             const visibleStores =
                 useMemo(() => {
                     if (!selectedBrand) {
@@ -1388,7 +1401,7 @@
                     }
 
                     const rankById = new Map(
-                        stores.map((store, index) => [Number(store.id), index])
+                        orderedStores.map((store, index) => [Number(store.id), index])
                     );
 
                     return [...transferOptions.sources].sort(
@@ -1400,7 +1413,7 @@
                 }, [
                     transferOptions,
                     selectedBrand,
-                    stores
+                    orderedStores
                 ]);
 
             const destinationStores = useMemo(() => {
@@ -1409,7 +1422,7 @@
                 }
 
                 const rankById = new Map(
-                    stores.map((store, index) => [Number(store.id), index])
+                    orderedStores.map((store, index) => [Number(store.id), index])
                 );
 
                 return [...transferOptions.destinations].sort(
@@ -1417,7 +1430,7 @@
                         (rankById.get(Number(left.id)) ?? Number.MAX_SAFE_INTEGER) -
                         (rankById.get(Number(right.id)) ?? Number.MAX_SAFE_INTEGER)
                 );
-            }, [transferOptions, selectedBrand, stores]);
+            }, [transferOptions, selectedBrand, orderedStores]);
 
 
 
@@ -2962,25 +2975,22 @@
                     return;
                 }
 
-                setStores(prev => {
+                const sourceIndex = orderedStores.findIndex(
+                    store => Number(store.id) === Number(sourceStoreId)
+                );
+                const targetIndex = orderedStores.findIndex(
+                    store => Number(store.id) === Number(targetStoreId)
+                );
 
-                    const sourceIndex = prev.findIndex(
-                        store => Number(store.id) === Number(sourceStoreId)
-                    );
-                    const targetIndex = prev.findIndex(
-                        store => Number(store.id) === Number(targetStoreId)
-                    );
+                if (sourceIndex < 0 || targetIndex < 0) {
+                    return;
+                }
 
-                    if (sourceIndex < 0 || targetIndex < 0) {
-                        return prev;
-                    }
-
-                    const next = [...prev];
-                    const [movedStore] = next.splice(sourceIndex, 1);
-                    next.splice(targetIndex, 0, movedStore);
-                    saveStoreIds(next);
-                    return next;
-                });
+                const next = [...orderedStores];
+                const [movedStore] = next.splice(sourceIndex, 1);
+                next.splice(targetIndex, 0, movedStore);
+                saveStoreIds(next, orderKey);
+                setOrdersBySelection(prev => ({ ...prev, [orderKey]: next }));
             }
 
 
