@@ -1114,6 +1114,11 @@
             const [errorsBySelection, setErrorsBySelection] =
                 useState({});
 
+            // What a cell held ("" or "10+5") when its draft was typed, keyed by
+            // "segment:brand|cell". If a reload shows someone changed the cell since,
+            // the draft is blocked instead of being applied to transfers you never saw.
+            const draftBaseRef = useRef({});
+
 
 
 
@@ -1173,13 +1178,23 @@
                 );
 
                 try {
-                    const data = await apiFetch(
-                        `/transfer-options?brand=${encodeURIComponent(brand)}&segment=${encodeURIComponent(segment)}`
-                    );
+                    // The transfer list is fetched with free space, so the grid also shows
+                    // what other people submitted or deleted since the page was opened.
+                    const [data, transfersData] = await Promise.all([
+                        apiFetch(
+                            `/transfer-options?brand=${encodeURIComponent(brand)}&segment=${encodeURIComponent(segment)}`
+                        ),
+                        apiFetch("/transfers")
+                    ]);
                     if (!Array.isArray(data?.sources) || !Array.isArray(data?.destinations)) {
                         throw new Error("Invalid transfer options response.");
                     }
+                    // Only the newest request may update the screen; an older, slower
+                    // response could otherwise bring back a transfer just deleted.
                     if (optionsRequest.current === request) {
+                        if (Array.isArray(transfersData)) {
+                            setTransfers(transfersData);
+                        }
                         setOptionsResult({ ...request, status: "ready", data });
                     }
                 } catch (_) {
@@ -1429,7 +1444,10 @@
             const hasDraftErrors =
                 Object.keys(
                     currentErrors
-                ).length > 0;
+                ).length > 0 ||
+                Object.entries(currentDrafts).some(
+                    ([key, value]) => staleError(key, value)
+                );
 
             // Shared by the submit button and the Enter key.
             const canSubmit =
@@ -1445,8 +1463,28 @@
                     .join("+");
             }
 
+            // Error if the cell's saved transfers changed after this draft was typed.
+            function staleError(key, value) {
+                if (!String(value ?? "").trim()) {
+                    return "";
+                }
+                const base = draftBaseRef.current[`${draftKey}|${key}`];
+                const now = savedTextFor(key);
+                if (base === undefined || base === now) {
+                    return "";
+                }
+                return now
+                    ? `Changed by someone else, now ${now}. Retype.`
+                    : "Changed by someone else. Retype.";
+            }
+
             // Saved cells take edits like "10+5" -> "10+5+3" or "10"; empty cells take a plain number.
             function parseCell(key, value) {
+                const stale = staleError(key, value);
+                if (stale) {
+                    return { value, error: stale, quantities: [], removeCount: 0 };
+                }
+
                 const saved = activeTransfersByCell.get(key);
                 if (saved) {
                     return validateCellEdit(value, saved.map(t => t.quantity));
@@ -1483,6 +1521,31 @@
                 nextEmpty?.focus();
                 setFocusAfter(null);
             }, [focusAfter]);
+
+            // Undo/redo stacks per brand and segment: { undo: [], redo: [] }.
+            // A ref, not state: changing the history does not need a re-render.
+            const historyRef = useRef({});
+
+            // Cell typed in last, so typing "120" in one cell is one undo step, not three.
+            const lastEditKeyRef = useRef(null);
+
+            // The document listener is added once, so it calls the newest handler
+            // through this ref, which sees the current drafts and brand.
+            const undoKeysRef = useRef(null);
+
+            // True while an undo/redo is talking to the server, so a held Ctrl+Z
+            // does not start a second one.
+            const busyRef = useRef(false);
+
+            // Undo re-creates deleted transfers under new IDs, but older steps still
+            // name the old IDs. Maps old ID -> ID of its copy.
+            const copiedIdsRef = useRef({});
+
+            useEffect(() => {
+                const listener = event => undoKeysRef.current?.(event);
+                document.addEventListener("keydown", listener);
+                return () => document.removeEventListener("keydown", listener);
+            }, []);
 
 
 
@@ -1593,6 +1656,9 @@
 
                 event.preventDefault();
 
+                // The whole paste is one undo step, recorded only once a cell is written.
+                let recorded = false;
+
                 let filled = 0;
                 let invalid = 0;
                 let sameStore = 0;
@@ -1623,7 +1689,12 @@
                             return;
                         }
 
-                        updateDraft(fromId, toId, value);
+                        if (!recorded) {
+                            recordUndo("paste");
+                            recorded = true;
+                        }
+
+                        updateDraft(fromId, toId, value, false);
 
                         if (value !== "") {
                             filled++;
@@ -1652,7 +1723,8 @@
             function updateDraft(
                 fromId,
                 toId,
-                value
+                value,
+                record = true
             ) {
 
                 const key =
@@ -1660,6 +1732,17 @@
                         fromId,
                         toId
                     );
+
+                // First change in a cell starts a new undo step. The brand is part of
+                // the key, because each brand has its own grid and history.
+                const editKey = `${draftKey}|${key}`;
+                if (record && lastEditKeyRef.current !== editKey) {
+                    recordUndo("edit");
+                    lastEditKeyRef.current = editKey;
+                }
+
+                // Typing means you have seen the cell as it is now.
+                draftBaseRef.current[`${draftKey}|${key}`] = savedTextFor(key);
 
                 const parsed =
                     parseCell(key, value);
@@ -1773,6 +1856,196 @@
 
 
 
+            function historyFor(selectionKey) {
+                if (!historyRef.current[selectionKey]) {
+                    historyRef.current[selectionKey] = { undo: [], redo: [] };
+                }
+                return historyRef.current[selectionKey];
+            }
+
+            // Draft objects are replaced, never changed in place, so keeping the
+            // current references is a safe snapshot.
+            function snapshot() {
+                return { drafts: currentDrafts, errors: currentErrors };
+            }
+
+            // Adds one step to this brand's undo list. A new change makes the redo
+            // list invalid, and the next typing starts its own step.
+            function pushStep(entry) {
+                const history = historyFor(draftKey);
+                history.undo.push(entry);
+                if (history.undo.length > 100) {
+                    history.undo.shift();
+                }
+                history.redo = [];
+                lastEditKeyRef.current = null;
+            }
+
+            // Call before a draft change.
+            function recordUndo(label) {
+                pushStep({ label, ...snapshot() });
+            }
+
+            // Call after an action that saved or deleted transfers. `before` is the
+            // snapshot taken before it. Undoing it deletes `created` and re-creates `deleted`.
+            function recordSavedChange(label, before, created, deleted) {
+                if (!created.length && !deleted.length) {
+                    return;
+                }
+                pushStep({ label, ...before, toDelete: created, toCreate: deleted });
+            }
+
+            function restoreDrafts(entry) {
+                setDraftsBySelection(prev => ({ ...prev, [draftKey]: entry.drafts }));
+                setErrorsBySelection(prev => ({ ...prev, [draftKey]: entry.errors }));
+            }
+
+            // POSTs copies of deleted transfers: same stores, brand and quantity,
+            // but a new ID and today's time.
+            async function createCopies(list) {
+                const payload = list.map(t => ({
+                    brand: t.brand,
+                    segment: t.segment,
+                    quantity: Number(t.quantity),
+                    from_store_id: Number(t.from_store_id),
+                    to_store_id: Number(t.to_store_id)
+                }));
+
+                try {
+                    const result = await apiFetch("/transfers", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ transfers: payload })
+                    });
+                    const created = Array.isArray(result?.created) ? result.created : [];
+
+                    // Pair each original with its copy by stores, brand and quantity.
+                    const unpaired = [...created];
+                    for (const original of list) {
+                        const index = unpaired.findIndex(c =>
+                            Number(c.from_store_id) === Number(original.from_store_id) &&
+                            Number(c.to_store_id) === Number(original.to_store_id) &&
+                            c.brand === original.brand &&
+                            c.segment === original.segment &&
+                            Number(c.quantity) === Number(original.quantity)
+                        );
+                        if (index >= 0) {
+                            copiedIdsRef.current[Number(original.id)] = Number(unpaired[index].id);
+                            unpaired.splice(index, 1);
+                        }
+                    }
+
+                    if (created.length) {
+                        setTransfers(prev => [...prev, ...created]);
+                        loadTransferOptions();
+                    }
+                    return created;
+                } catch (_) {
+                    return [];
+                }
+            }
+
+            // Applies one history step and returns the step that reverses it,
+            // or null if the user cancelled.
+            async function applyStep(entry) {
+                // Follow old ID -> copy -> copy of copy, to the transfer that exists now.
+                const currentId = id => {
+                    let result = Number(id);
+                    while (copiedIdsRef.current[result]) {
+                        result = copiedIdsRef.current[result];
+                    }
+                    return result;
+                };
+
+                const toDelete = (entry.toDelete ?? [])
+                    .map(d => ({ ...d, id: currentId(d.id) }))
+                    .filter(d => transfers.some(t => Number(t.id) === d.id));
+                const toCreate = entry.toCreate ?? [];
+
+                if (toDelete.length || toCreate.length) {
+                    const actions = [
+                        toDelete.length && `delete ${toDelete.length}`,
+                        toCreate.length && `re-create ${toCreate.length}`
+                    ].filter(Boolean).join(" and ");
+
+                    if (!window.confirm(`${entry.label}: ${actions} saved transfer(s)?`)) {
+                        return null;
+                    }
+                }
+
+                const inverse = { label: entry.label, ...snapshot(), toDelete: [], toCreate: [] };
+
+                if (toDelete.length) {
+                    inverse.toCreate = await deleteTransfersInList(toDelete);
+                }
+                if (toCreate.length) {
+                    inverse.toDelete = await createCopies(toCreate);
+                }
+
+                restoreDrafts(entry);
+
+                inverse.complete =
+                    inverse.toCreate.length === toDelete.length &&
+                    inverse.toDelete.length === toCreate.length;
+                return inverse;
+            }
+
+            // Ctrl+Z moves a step from undo to redo, Ctrl+Y the other way.
+            async function stepHistory(from, to, word) {
+                const history = historyFor(draftKey);
+                const entry = history[from].pop();
+                lastEditKeyRef.current = null;
+
+                if (!entry) {
+                    setStatus({ type: "info", text: `Nothing to ${word.toLowerCase()}.` });
+                    return;
+                }
+
+                busyRef.current = true;
+                try {
+                    const inverse = await applyStep(entry);
+                    if (!inverse) {
+                        history[from].push(entry);
+                        return;
+                    }
+                    history[to].push(inverse);
+                    setStatus(
+                        inverse.complete
+                            ? { type: "info", text: `${word}: ${entry.label}.` }
+                            : { type: "error", text: `${word}: ${entry.label} - some transfers failed. Reload to check.` }
+                    );
+                } finally {
+                    busyRef.current = false;
+                }
+            }
+
+            undoKeysRef.current = event => {
+                if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+                    return;
+                }
+
+                // event.code is the physical key, so this also works with the Georgian layout.
+                const isUndo = event.code === "KeyZ" && !event.shiftKey;
+                const isRedo = event.code === "KeyY" || (event.code === "KeyZ" && event.shiftKey);
+
+                if (!isUndo && !isRedo) {
+                    return;
+                }
+
+                event.preventDefault();
+
+                if (submitting || busyRef.current || !selectedBrand) {
+                    return;
+                }
+
+                if (isUndo) {
+                    stepHistory("undo", "redo", "Undone");
+                } else {
+                    stepHistory("redo", "undo", "Redone");
+                }
+            };
+
+
             // Saved transfers in the cells on screen for the current brand and segment.
             // A transfer whose store is not shown in the grid is left alone.
             function gridTransfers() {
@@ -1799,11 +2072,23 @@
                     return;
                 }
 
+                const before = snapshot();
+
+                if (!saved.length) {
+                    recordUndo("clear");
+                }
+
                 setDraftsBySelection(prev => ({ ...prev, [draftKey]: {} }));
                 setErrorsBySelection(prev => ({ ...prev, [draftKey]: {} }));
 
                 if (saved.length) {
-                    await deleteTransfersInList(saved);
+                    const deleted = await deleteTransfersInList(saved);
+                    if (deleted.length) {
+                        recordSavedChange("clear", before, [], deleted);
+                    } else {
+                        // Every delete failed, but the drafts were cleared: keep them undoable.
+                        pushStep({ label: "clear", ...before });
+                    }
                 } else {
                     setStatus({ type: "info", text: "Unsaved quantities cleared." });
                 }
@@ -1813,6 +2098,8 @@
             async function deleteTransfer(
                 transfer
             ) {
+
+                const before = snapshot();
 
                 setStatus({
                     type: "info",
@@ -1849,6 +2136,8 @@
                         transfer.from_store_id,
                         transfer.to_store_id
                     );
+
+                    recordSavedChange("delete", before, [], [transfer]);
 
 
 
@@ -1919,7 +2208,9 @@
                     return;
                 }
 
-                await deleteTransfersInList(rowTransfers);
+                const before = snapshot();
+                const deleted = await deleteTransfersInList(rowTransfers);
+                recordSavedChange("row delete", before, [], deleted);
             }
 
 
@@ -2034,6 +2325,9 @@
                             `${deletedIds.length} transfer(s) deleted.`
                     });
                 }
+
+                // The ones really deleted, so undo can re-create exactly those.
+                return list.filter(t => deletedIds.includes(Number(t.id)));
             }
 
 
@@ -2062,6 +2356,9 @@
                 ) {
                     return;
                 }
+
+                // Drafts as they were before this submit, for Ctrl+Z.
+                const before = snapshot();
 
 
                 const payload = [];
@@ -2215,6 +2512,8 @@
                         "Submitting transfers..."
                 });
 
+                // Outside the try, so the catch can still make these undoable.
+                let removedTransfers = [];
 
                 try {
 
@@ -2226,9 +2525,10 @@
                         )
                     );
 
-                    const removedIds = removals
-                        .filter((_, index) => removeResults[index].status === "fulfilled")
-                        .map(t => Number(t.id));
+                    removedTransfers = removals
+                        .filter((_, index) => removeResults[index].status === "fulfilled");
+
+                    const removedIds = removedTransfers.map(t => Number(t.id));
 
                     if (removedIds.length) {
                         setTransfers(prev =>
@@ -2238,6 +2538,8 @@
                     }
 
                     if (removedIds.length < removals.length) {
+                        // Some were removed before the failure; keep them undoable.
+                        recordSavedChange("submit", before, [], removedTransfers);
                         setStatus({
                             type: "error",
                             text: `${removedIds.length} removed, ${removals.length - removedIds.length} failed. Nothing was submitted - try again.`
@@ -2330,6 +2632,10 @@
                         backendErrors
                     );
 
+                    // Undo deletes what this submit created and re-creates what it removed.
+                    recordSavedChange("submit", before, createdTransfers, removedTransfers);
+                    lastEditKeyRef.current = null;
+
 
 
 
@@ -2380,6 +2686,9 @@
                         text:
                             `Submit failed: ${error.message}`
                     });
+
+                    // The removals may have gone through before the POST failed.
+                    recordSavedChange("submit", before, [], removedTransfers);
 
                 }
                 finally {
@@ -2628,6 +2937,7 @@
 
 
                 const error =
+                    staleError(key, value) ||
                     currentErrors[key] ||
                     "";
 
@@ -2918,7 +3228,7 @@
                                     }
 
                                     onClick={
-                                        submitTransfers
+                                        () => submitTransfers()
                                     }
                                 >
 
