@@ -447,6 +447,7 @@
         }
 
         .delete-btn {
+            flex: 0 0 auto;
             width: 18px;
             height: 18px;
             padding: 0;
@@ -728,6 +729,51 @@
 
 
 
+
+
+        // Text typed into a cell that already has transfers. With "10+5" saved:
+        //   "10+5+3" adds 3,  "10" removes 5,  "10+7" removes 5 and adds 7.
+        // Saved numbers that still match from the left are kept; the saved ones
+        // after them are removed and the typed ones after them are added.
+        function validateCellEdit(text, savedQuantities) {
+            const compact = String(text ?? "").replace(/\s+/g, "");
+            const savedText = savedQuantities.join("+");
+            const noChange = { value: "", error: "", quantities: [], removeCount: 0 };
+
+            if (compact === "" || compact === savedText) {
+                return noChange;
+            }
+
+            const parts = compact.split("+");
+
+            for (const part of parts) {
+                if (part === "") {
+                    return { ...noChange, value: compact, error: "Number missing around +" };
+                }
+                const parsed = validateQuantity(part);
+                if (parsed.error) {
+                    return { ...noChange, value: compact, error: parsed.error };
+                }
+            }
+
+            const numbers = parts.map(Number);
+
+            let keep = 0;
+            while (
+                keep < savedQuantities.length &&
+                keep < numbers.length &&
+                numbers[keep] === Number(savedQuantities[keep])
+            ) {
+                keep++;
+            }
+
+            return {
+                value: compact,
+                error: "",
+                quantities: numbers.slice(keep),
+                removeCount: savedQuantities.length - keep
+            };
+        }
 
 
         async function apiFetch(url, options = {}) {
@@ -1346,13 +1392,16 @@
 
 
 
+                        // A cell can hold several transfers (the original plus "+" additions).
                         if (!map.has(key)) {
-
-                            map.set(
-                                key,
-                                transfer
-                            );
+                            map.set(key, []);
                         }
+                        map.get(key).push(transfer);
+                    }
+
+                    // Oldest first, so the cell reads in the order they were added: 10+5.
+                    for (const list of map.values()) {
+                        list.sort((a, b) => Number(a.id) - Number(b.id));
                     }
 
                     return map;
@@ -1389,6 +1438,27 @@
                 !submitting &&
                 currentOptionsResult?.status === "ready";
 
+            // "10+5" for a cell with saved transfers, "" for an empty cell.
+            function savedTextFor(key) {
+                return (activeTransfersByCell.get(key) ?? [])
+                    .map(t => t.quantity)
+                    .join("+");
+            }
+
+            // Saved cells take edits like "10+5" -> "10+5+3" or "10"; empty cells take a plain number.
+            function parseCell(key, value) {
+                const saved = activeTransfersByCell.get(key);
+                if (saved) {
+                    return validateCellEdit(value, saved.map(t => t.quantity));
+                }
+                const parsed = validateQuantity(value);
+                return {
+                    ...parsed,
+                    quantities: parsed.value && !parsed.error ? [Number(parsed.value)] : [],
+                    removeCount: 0
+                };
+            }
+
             // Cell to move away from after an Enter submit: { fromId, toIndex }.
             const [focusAfter, setFocusAfter] =
                 useState(null);
@@ -1421,6 +1491,66 @@
 
 
 
+            // Step from (row, col) in direction (dRow, dCol) to the next editable
+            // input. The diagonal and active-transfer cells have none, so they are skipped.
+            function moveFocus(row, col, dRow, dCol) {
+                let r = row + dRow;
+                let c = col + dCol;
+
+                while (
+                    r >= 0 && r < visibleStores.length &&
+                    c >= 0 && c < destinationStores.length
+                ) {
+                    const input = document.querySelector(
+                        `input[data-row-index="${r}"][data-col="${c}"]`
+                    );
+                    if (input) {
+                        input.focus();
+                        if (input.dataset.saved) {
+                            // Caret at the end, ready to type "+5".
+                            input.setSelectionRange(input.value.length, input.value.length);
+                        } else {
+                            input.select();
+                        }
+                        return true;
+                    }
+                    r += dRow;
+                    c += dCol;
+                }
+                return false;
+            }
+
+            const ARROW_STEPS = {
+                ArrowUp: [-1, 0],
+                ArrowDown: [1, 0],
+                ArrowLeft: [0, -1],
+                ArrowRight: [0, 1],
+            };
+
+            function handleArrowKey(event, row, col) {
+                const step = ARROW_STEPS[event.key];
+                if (!step) {
+                    return;
+                }
+
+                // Left/Right first move the caret inside the number, like Excel's edit mode.
+                const input = event.target;
+                const allSelected =
+                    input.selectionStart === 0 &&
+                    input.selectionEnd === input.value.length;
+                if (event.key === "ArrowLeft" && input.selectionEnd !== 0 && !allSelected) {
+                    return;
+                }
+                if (event.key === "ArrowRight" && input.selectionStart !== input.value.length && !allSelected) {
+                    return;
+                }
+
+                if (moveFocus(row, col, step[0], step[1])) {
+                    event.preventDefault();
+                }
+            }
+
+
             function freeSpaceFor(storeId) {
                 const destination = transferOptions.destinations.find(
                     store => Number(store.id) === Number(storeId)
@@ -1439,57 +1569,80 @@
 
 
 
-            function handlePaste(event, fromId, startColumnIndex) {
+            // Excel copies a block as rows split by newlines and cells split by tabs.
+            function handlePaste(event, startRow, startCol) {
 
-                const text =
-                    event.clipboardData.getData("text");
+                const lines = event.clipboardData
+                    .getData("text")
+                    .replace(/\r/g, "")
+                    .split("\n");
 
+                // Excel ends the copied block with a newline, which leaves one empty line.
+                if (lines.length > 1 && lines[lines.length - 1] === "") {
+                    lines.pop();
+                }
 
+                const rows = lines.map(
+                    line => line.split("\t").map(v => v.trim())
+                );
 
-
-
-                const values =
-                    text.split("\t").map(v => v.trim());
-
-                if (values.length <= 1) {
+                // A single value: let the browser paste it normally.
+                if (rows.length === 1 && rows[0].length === 1) {
                     return;
                 }
 
                 event.preventDefault();
 
-                for (let i = 0; i < values.length; i++) {
+                let filled = 0;
+                let invalid = 0;
+                let sameStore = 0;
+                let locked = 0;
+                let outside = 0;
 
-                    const columnIndex =
-                        startColumnIndex + i;
+                rows.forEach((values, r) => {
+                    values.forEach((value, c) => {
+                        const fromStore = visibleStores[startRow + r];
+                        const toStore = destinationStores[startCol + c];
 
-                    if (columnIndex >= destinationStores.length) {
-                        break;
-                    }
+                        if (!fromStore || !toStore) {
+                            if (value !== "") outside++;
+                            return;
+                        }
 
-                    const toStore =
-                        destinationStores[columnIndex];
+                        const fromId = Number(fromStore.id);
+                        const toId = Number(toStore.id);
 
-                    const toId =
-                        Number(toStore.id);
+                        // Skip (not stop) so the cells after it stay in their columns.
+                        if (fromId === toId) {
+                            if (value !== "") sameStore++;
+                            return;
+                        }
 
+                        if (activeTransfersByCell.has(cellKey(fromId, toId))) {
+                            if (value !== "") locked++;
+                            return;
+                        }
 
+                        updateDraft(fromId, toId, value);
 
+                        if (value !== "") {
+                            filled++;
+                            if (validateQuantity(value).error) invalid++;
+                        }
+                    });
+                });
 
+                const skipped = [
+                    sameStore && `${sameStore} same store`,
+                    locked && `${locked} active transfer`,
+                    outside && `${outside} outside grid`,
+                ].filter(Boolean);
 
+                let text = `Pasted ${filled} cell(s).`;
+                if (skipped.length) text += ` Skipped: ${skipped.join(", ")}.`;
+                if (invalid) text += ` ${invalid} invalid - fix the red cells.`;
 
-                    if (toId === fromId) {
-                        break;
-                    }
-
-                    const key =
-                        cellKey(fromId, toId);
-
-                    if (activeTransfersByCell.has(key)) {
-                        break;
-                    }
-
-                    updateDraft(fromId, toId, values[i]);
-                }
+                setStatus({ type: invalid ? "error" : "info", text });
             }
 
 
@@ -1509,7 +1662,7 @@
                     );
 
                 const parsed =
-                    validateQuantity(value);
+                    parseCell(key, value);
 
 
 
@@ -1618,6 +1771,43 @@
 
 
 
+
+
+            // Saved transfers in the cells on screen for the current brand and segment.
+            // A transfer whose store is not shown in the grid is left alone.
+            function gridTransfers() {
+                const rowIds = new Set(visibleStores.map(store => Number(store.id)));
+                const columnIds = new Set(destinationStores.map(store => Number(store.id)));
+                return [...activeTransfersByCell.values()]
+                    .flat()
+                    .filter(t =>
+                        rowIds.has(Number(t.from_store_id)) &&
+                        columnIds.has(Number(t.to_store_id))
+                    );
+            }
+
+            // Deletes every saved transfer in the grid and empties the unsaved
+            // quantities, for the current brand and segment only.
+            async function clearGrid() {
+                const saved = gridTransfers();
+
+                const message = saved.length
+                    ? `Delete all ${saved.length} saved transfer(s) for ${selectedBrand} ${selectedSegment} and clear unsaved quantities?`
+                    : "Clear all unsaved quantities for this brand?";
+
+                if (!window.confirm(message)) {
+                    return;
+                }
+
+                setDraftsBySelection(prev => ({ ...prev, [draftKey]: {} }));
+                setErrorsBySelection(prev => ({ ...prev, [draftKey]: {} }));
+
+                if (saved.length) {
+                    await deleteTransfersInList(saved);
+                } else {
+                    setStatus({ type: "info", text: "Unsaved quantities cleared." });
+                }
+            }
 
 
             async function deleteTransfer(
@@ -1729,11 +1919,18 @@
                     return;
                 }
 
+                await deleteTransfersInList(rowTransfers);
+            }
+
+
+            // Sends one DELETE per transfer (there is no bulk endpoint) and keeps
+            // the ones that succeeded out of the grid. Used by the row and clear buttons.
+            async function deleteTransfersInList(list) {
 
                 setStatus({
                     type: "info",
                     text:
-                        "Deleting row transfers..."
+                        "Deleting transfers..."
                 });
 
 
@@ -1749,7 +1946,7 @@
 
                 const results =
                     await Promise.allSettled(
-                        rowTransfers.map(
+                        list.map(
                             transfer =>
                                 apiFetch(
                                     `/transfers/${Number(
@@ -1778,7 +1975,7 @@
 
                             deletedIds.push(
                                 Number(
-                                    rowTransfers[
+                                    list[
                                         index
                                     ].id
                                 )
@@ -1869,6 +2066,12 @@
 
                 const payload = [];
 
+                // Saved transfers an edit took away, e.g. the 5 when "10+5" became "10".
+                const removals = [];
+
+                // Cells whose edit only removes, so nothing is posted for them.
+                const removeOnlyKeys = new Set();
+
                 const validationErrors = {};
 
 
@@ -1896,7 +2099,7 @@
 
 
                     const parsed =
-                        validateQuantity(value);
+                        parseCell(key, value);
 
 
 
@@ -1917,15 +2120,16 @@
 
 
 
-                    if (
-                        activeTransfersByCell.has(
-                            key
-                        )
-                    ) {
-                        continue;
+                    if (parsed.removeCount > 0) {
+                        removals.push(
+                            ...activeTransfersByCell.get(key).slice(-parsed.removeCount)
+                        );
+                        if (!parsed.quantities.length) {
+                            removeOnlyKeys.add(key);
+                        }
                     }
 
-
+                    // On a saved cell, "10+5+3" sends 5 and 3 as two new transfers.
                     const separatorIndex =
                         key.indexOf("-");
 
@@ -1947,23 +2151,15 @@
                         );
 
 
-                    payload.push({
-
-                        brand:
-                            selectedBrand,
-
-                        segment:
-                            selectedSegment,
-
-                        quantity:
-                            Number(value),
-
-                        from_store_id:
-                            fromId,
-
-                        to_store_id:
-                            toId
-                    });
+                    for (const quantity of parsed.quantities) {
+                        payload.push({
+                            brand: selectedBrand,
+                            segment: selectedSegment,
+                            quantity,
+                            from_store_id: fromId,
+                            to_store_id: toId
+                        });
+                    }
                 }
 
 
@@ -1997,7 +2193,7 @@
                 }
 
 
-                if (!payload.length) {
+                if (!payload.length && !removals.length) {
 
                     setStatus({
                         type: "info",
@@ -2022,33 +2218,43 @@
 
                 try {
 
+                    // Removals first. If any fails, stop before posting, so a cell
+                    // never ends up with the new numbers but the old ones still there.
+                    const removeResults = await Promise.allSettled(
+                        removals.map(t =>
+                            apiFetch(`/transfers/${Number(t.id)}`, { method: "DELETE" })
+                        )
+                    );
 
+                    const removedIds = removals
+                        .filter((_, index) => removeResults[index].status === "fulfilled")
+                        .map(t => Number(t.id));
 
+                    if (removedIds.length) {
+                        setTransfers(prev =>
+                            prev.filter(t => !removedIds.includes(Number(t.id)))
+                        );
+                        loadTransferOptions();
+                    }
 
+                    if (removedIds.length < removals.length) {
+                        setStatus({
+                            type: "error",
+                            text: `${removedIds.length} removed, ${removals.length - removedIds.length} failed. Nothing was submitted - try again.`
+                        });
+                        return;
+                    }
 
-
-
-
-
-
-                    const result =
-                        await apiFetch(
+                    const result = payload.length
+                        ? await apiFetch(
                             "/transfers",
                             {
                                 method: "POST",
-
-                                headers: {
-                                    "Content-Type":
-                                        "application/json"
-                                },
-
-                                body:
-                                    JSON.stringify({
-                                        transfers:
-                                            payload
-                                    })
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ transfers: payload })
                             }
-                        );
+                        )
+                        : { created: [], errors: [] };
 
 
                     const createdTransfers =
@@ -2087,16 +2293,19 @@
 
 
 
+                    // Cells that are finished: something was created there, or the
+                    // edit only removed. Their drafts are cleared.
                     const createdKeys =
-                        new Set(
-                            createdTransfers.map(
+                        new Set([
+                            ...createdTransfers.map(
                                 t =>
                                     cellKey(
                                         t.from_store_id,
                                         t.to_store_id
                                     )
-                            )
-                        );
+                            ),
+                            ...removeOnlyKeys
+                        ]);
 
                     setDraftsBySelection(prev => {
 
@@ -2126,30 +2335,25 @@
 
 
 
+
                     if (createdTransfers.length) {
 
                         loadTransferOptions();
                     }
 
 
-                    if (
-                        createdTransfers.length &&
-                        backendErrors.length
-                    ) {
+                    const done = [
+                        createdTransfers.length && `${createdTransfers.length} transfer(s) submitted`,
+                        removedIds.length && `${removedIds.length} removed`
+                    ].filter(Boolean).join(", ");
+
+                    if (backendErrors.length) {
 
                         setStatus({
                             type: "error",
-                            text:
-                                `${createdTransfers.length} submitted, ${backendErrors.length} rejected - see below.`
-                        });
-
-                    }
-                    else if (backendErrors.length) {
-
-                        setStatus({
-                            type: "error",
-                            text:
-                                `All rows rejected - see below.`
+                            text: done
+                                ? `${done}, ${backendErrors.length} rejected - see below.`
+                                : `All rows rejected - see below.`
                         });
 
                     }
@@ -2157,8 +2361,7 @@
 
                         setStatus({
                             type: "success",
-                            text:
-                                `${createdTransfers.length} transfer(s) submitted.`
+                            text: `${done}.`
                         });
                     }
 
@@ -2375,7 +2578,8 @@
             function renderCell(
                 fromStore,
                 toStore,
-                toIndex
+                toIndex,
+                fromIndex
             ) {
 
                 const fromId =
@@ -2412,7 +2616,7 @@
                     );
 
 
-                const transfer =
+                const savedTransfers =
                     activeTransfersByCell.get(
                         key
                     );
@@ -2437,69 +2641,45 @@
 
 
 
-                if (transfer) {
+                // A saved cell shows its transfers as "10+5". With no draft typed,
+                // the input shows that text; a draft holds the edited text, e.g. "10+5+3".
+                const savedText = savedTextFor(key);
+                const lastTransfer = savedTransfers?.[savedTransfers.length - 1];
 
-                    return (
+                const total = (savedTransfers ?? []).reduce(
+                    (sum, t) => sum + Number(t.quantity),
+                    0
+                );
 
-                        <td key={toId}>
+                const savedTitle = savedTransfers
+                    ? savedTransfers
+                        .map(t => `${t.quantity} (${t.submitted_at})`)
+                        .join("\n") +
+                      `\nTotal: ${total}\nEdit and press Enter: +N adds, erasing a number removes it.`
+                    : "";
 
-                            <div className="cell-content">
-
-                                <input
-                                    className="quantity-input locked"
-                                    value={
-                                        transfer.quantity
-                                    }
-                                    readOnly
-                                    aria-label={
-                                        `Active transfer from ${fromStore.name} to ${toStore.name}`
-                                    }
-                                    title={
-                                        "Active transfer. Delete it to edit."
-                                    }
-                                />
-
-
-                                <button
-                                    type="button"
-                                    className="delete-btn"
-                                    title="Delete transfer"
-                                    aria-label="Delete transfer"
-                                    onClick={() =>
-                                        deleteTransfer(
-                                            transfer
-                                        )
-                                    }
-                                >
-                                    ×
-                                </button>
-
-                            </div>
-
-                        </td>
-                    );
-                }
-
-
-
-
-
-
-
-
-                return (
-
-                    <td key={toId}>
-
+                const input = (
                         <input
                             className={
                                 `quantity-input ${error
                                     ? "invalid"
                                     : ""
-                                }`
+                                } ${savedTransfers ? "locked" : ""}`
                             }
 
-                            value={value}
+                            value={value || savedText}
+
+                            // Long text like "120+45+30" widens the box up to the column width.
+                            style={
+                                (value || savedText).length > 5
+                                    ? {
+                                        width: `calc(${(value || savedText).length}ch + 10px)`,
+                                        maxWidth: "100%"
+                                    }
+                                    : undefined
+                            }
+
+                            data-saved={savedTransfers ? "1" : undefined}
 
                             onChange={
                                 event =>
@@ -2514,13 +2694,28 @@
                                 event =>
                                     handlePaste(
                                         event,
-                                        fromId,
+                                        fromIndex,
                                         toIndex
                                     )
                             }
 
                             onKeyDown={
                                 event => {
+                                    handleArrowKey(event, fromIndex, toIndex);
+
+                                    // Delete on a saved cell with no pending edit removes its last transfer.
+                                    if (
+                                        event.key === "Delete" &&
+                                        lastTransfer &&
+                                        !value
+                                    ) {
+                                        event.preventDefault();
+                                        if (window.confirm(`Delete the last transfer in this cell (${lastTransfer.quantity})?`)) {
+                                            deleteTransfer(lastTransfer);
+                                        }
+                                        return;
+                                    }
+
                                     // event.repeat: holding Enter must not send the batch twice
                                     if (
                                         event.key === "Enter" &&
@@ -2540,29 +2735,47 @@
                             }
 
                             data-row={fromId}
+                            data-row-index={fromIndex}
                             data-col={toIndex}
 
                             inputMode="numeric"
 
                             aria-label={
-                                `Transfer from ${fromStore.name} to ${toStore.name}`
+                                savedTransfers
+                                    ? `Transfers from ${fromStore.name} to ${toStore.name}, total ${total}`
+                                    : `Transfer from ${fromStore.name} to ${toStore.name}`
                             }
 
                             title={
                                 error ||
+                                savedTitle ||
                                 "Enter quantity"
                             }
                         />
+                );
 
+                return (
+                    <td key={toId}>
+                        {lastTransfer ? (
+                            <div className="cell-content">
+                                {input}
+                                <button
+                                    type="button"
+                                    className="delete-btn"
+                                    title={`Delete the last transfer in this cell (${lastTransfer.quantity})`}
+                                    aria-label="Delete the last transfer in this cell"
+                                    onClick={() => deleteTransfer(lastTransfer)}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        ) : input}
 
                         {error && (
-
                             <span className="cell-error">
                                 {error}
                             </span>
-
                         )}
-
                     </td>
                 );
             }
@@ -2867,7 +3080,18 @@
 
 
                                             <th className="actions-head">
-
+                                                <button
+                                                    type="button"
+                                                    className="row-action-btn"
+                                                    disabled={
+                                                        submitting ||
+                                                        (!hasDrafts && !hasDraftErrors && !gridTransfers().length)
+                                                    }
+                                                    onClick={clearGrid}
+                                                    title="Delete all saved transfers in this grid and clear unsaved quantities"
+                                                >
+                                                    გასუფთავება
+                                                </button>
                                             </th>
 
                                         </tr>
@@ -2878,7 +3102,7 @@
                                     <tbody>
 
                                         {visibleStores.map(
-                                            fromStore => {
+                                            (fromStore, fromIndex) => {
 
                                                 const count =
                                                     rowTransferCount(
@@ -2947,7 +3171,8 @@
                                                                 renderCell(
                                                                     fromStore,
                                                                     toStore,
-                                                                    toIndex
+                                                                    toIndex,
+                                                                    fromIndex
                                                                 )
                                                         )}
 
