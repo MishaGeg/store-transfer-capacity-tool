@@ -14,8 +14,6 @@ down_revision = "27db4bdd6a21"
 branch_labels = None
 depends_on = None
 
-# A fixed copy of the company's code list (2026-12-11). Migrations must not
-# import app code, so a later change to seed.py cannot change this step.
 LOCATION_CODES = {
     "ShoeGal_ Chavch": "ST1-0179",
     "ICR_Shoes": "IC1-0131",
@@ -52,8 +50,6 @@ def upgrade():
         batch_op.add_column(sa.Column("location_code", sa.String(length=20), nullable=True))
         batch_op.create_unique_constraint("uq_stores_location_code", ["location_code"])
 
-    # Fill codes for stores that already exist, matched by name. On an empty
-    # database this updates nothing; seed.py sets the codes when it creates stores.
     update = sa.text("UPDATE stores SET location_code = :code WHERE name = :name")
     for name, code in LOCATION_CODES.items():
         op.execute(update.bindparams(code=code, name=name))

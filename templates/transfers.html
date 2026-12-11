@@ -452,6 +452,7 @@
             background: #fdf1f3;
             border-color: #e9b5bf;
         }
+
         .cell-content {
             display: inline-flex;
             align-items: center;
@@ -619,8 +620,8 @@
         integrity="sha384-NFMPdlT9NRMyYGArFJIgafm5emdRea6aGKLXhUrnDhERRKmOn3QJsnCiZpc1+CD9"
         crossorigin="anonymous"></script>
 
-    <!-- SheetJS 0.20.3 (cdn.sheetjs.com), served by us so file reading needs no extra CDN. -->
-    <script src="{{ url_for('static', filename='vendor/xlsx-0.20.3.mini.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/xlsx-0.20.3.mini.min.js') }}"
+        integrity="sha384-NG/W3xvO3ynQEcDQYIOcZTXRtwUs83cLv1FIl9PuqWPDuNhsMRF6wutlNLFwlb71"></script>
 
     <script type="text/babel">
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
@@ -754,19 +755,11 @@
 
 
 
-        // Draft value of a saved cell that was emptied on purpose. An empty draft ""
-        // already means "no change" (the cell shows its saved text), so emptying needs
-        // its own value. It starts with a NUL character, which nobody can type.
         const CLEARED_CELL = "\u0000cleared";
 
-        // Text typed into a cell that already has transfers. With "10+5" saved:
-        //   "10+5+3" adds 3,  "10" removes 5,  "10+7" removes 5 and adds 7.
-        // Saved numbers that still match from the left are kept; the saved ones
-        // after them are removed and the typed ones after them are added.
         function validateCellEdit(text, savedQuantities) {
             const noChange = { value: "", error: "", quantities: [], removeCount: 0 };
 
-            // Emptied on purpose (Delete key or erasing all text): remove every transfer.
             if (text === CLEARED_CELL) {
                 return { ...noChange, value: CLEARED_CELL, removeCount: savedQuantities.length };
             }
@@ -810,10 +803,6 @@
         }
 
 
-        // Reads a NAV replenishment workbook. Each sheet with a "Transfer-From"
-        // header is one source warehouse: the cell after "Transfer-From" holds its
-        // location code, and every later column is a destination location code.
-        // Returns [{ sheetName, sourceCode, totals: { destinationCode: pairs } }].
         function readReplenishment(workbook) {
             const sheets = [];
 
@@ -832,18 +821,25 @@
                 const fromCol = header.findIndex(isFromCell);
                 const sourceCode = String(header[fromCol + 1] ?? "").trim();
                 const totals = {};
+                let unusable = 0;
 
                 for (const row of rows.slice(headerIndex + 1)) {
                     for (let col = fromCol + 2; col < header.length; col++) {
                         const code = String(header[col] ?? "").trim();
-                        const quantity = Number(row[col]);
-                        if (code && Number.isInteger(quantity) && quantity > 0) {
+                        const cell = row[col];
+                        if (!code || cell === null || String(cell).trim() === "" || Number(cell) === 0) {
+                            continue;
+                        }
+                        const quantity = Number(cell);
+                        if (Number.isInteger(quantity) && quantity > 0) {
                             totals[code] = (totals[code] || 0) + quantity;
+                        } else {
+                            unusable++;
                         }
                     }
                 }
 
-                sheets.push({ sheetName, sourceCode, totals });
+                sheets.push({ sheetName, sourceCode, totals, unusable });
             }
 
             return sheets;
@@ -1188,13 +1184,8 @@
             const [errorsBySelection, setErrorsBySelection] =
                 useState({});
 
-            // What a cell held ("" or "10+5") when its draft was typed, keyed by
-            // "segment:brand|cell". If a reload shows someone changed the cell since,
-            // the draft is blocked instead of being applied to transfers you never saw.
             const draftBaseRef = useRef({});
 
-            // Cells whose transfers are being deleted right now, so a second key
-            // press during the request does not send the deletes twice.
             const deletingCellsRef = useRef(new Set());
 
 
@@ -1256,8 +1247,6 @@
                 );
 
                 try {
-                    // The transfer list is fetched with free space, so the grid also shows
-                    // what other people submitted or deleted since the page was opened.
                     const [data, transfersData] = await Promise.all([
                         apiFetch(
                             `/transfer-options?brand=${encodeURIComponent(brand)}&segment=${encodeURIComponent(segment)}`
@@ -1267,8 +1256,6 @@
                     if (!Array.isArray(data?.sources) || !Array.isArray(data?.destinations)) {
                         throw new Error("Invalid transfer options response.");
                     }
-                    // Only the newest request may update the screen; an older, slower
-                    // response could otherwise bring back a transfer just deleted.
                     if (optionsRequest.current === request) {
                         if (Array.isArray(transfersData)) {
                             setTransfers(transfersData);
@@ -1485,14 +1472,12 @@
 
 
 
-                        // A cell can hold several transfers (the original plus "+" additions).
                         if (!map.has(key)) {
                             map.set(key, []);
                         }
                         map.get(key).push(transfer);
                     }
 
-                    // Oldest first, so the cell reads in the order they were added: 10+5.
                     for (const list of map.values()) {
                         list.sort((a, b) => Number(a.id) - Number(b.id));
                     }
@@ -1527,21 +1512,18 @@
                     ([key, value]) => staleError(key, value)
                 );
 
-            // Shared by the submit button and the Enter key.
             const canSubmit =
                 hasDrafts &&
                 !hasDraftErrors &&
                 !submitting &&
                 currentOptionsResult?.status === "ready";
 
-            // "10+5" for a cell with saved transfers, "" for an empty cell.
             function savedTextFor(key) {
                 return (activeTransfersByCell.get(key) ?? [])
                     .map(t => t.quantity)
                     .join("+");
             }
 
-            // Error if the cell's saved transfers changed after this draft was typed.
             function staleError(key, value) {
                 if (!String(value ?? "").trim()) {
                     return "";
@@ -1556,7 +1538,6 @@
                     : "Changed by someone else. Retype.";
             }
 
-            // Saved cells take edits like "10+5" -> "10+5+3" or "10"; empty cells take a plain number.
             function parseCell(key, value) {
                 const stale = staleError(key, value);
                 if (stale) {
@@ -1575,12 +1556,9 @@
                 };
             }
 
-            // Cell to move away from after an Enter submit: { fromId, toIndex }.
             const [focusAfter, setFocusAfter] =
                 useState(null);
 
-            // Runs after React has drawn the saved cell as locked, so the
-            // search below only sees cells that are still editable.
             useEffect(() => {
                 if (!focusAfter) {
                     return;
@@ -1600,23 +1578,14 @@
                 setFocusAfter(null);
             }, [focusAfter]);
 
-            // Undo/redo stacks per brand and segment: { undo: [], redo: [] }.
-            // A ref, not state: changing the history does not need a re-render.
             const historyRef = useRef({});
 
-            // Cell typed in last, so typing "120" in one cell is one undo step, not three.
             const lastEditKeyRef = useRef(null);
 
-            // The document listener is added once, so it calls the newest handler
-            // through this ref, which sees the current drafts and brand.
             const undoKeysRef = useRef(null);
 
-            // True while an undo/redo is talking to the server, so a held Ctrl+Z
-            // does not start a second one.
             const busyRef = useRef(false);
 
-            // Undo re-creates deleted transfers under new IDs, but older steps still
-            // name the old IDs. Maps old ID -> ID of its copy.
             const copiedIdsRef = useRef({});
 
             useEffect(() => {
@@ -1632,8 +1601,6 @@
 
 
 
-            // Step from (row, col) in direction (dRow, dCol) to the next editable
-            // input. The diagonal and active-transfer cells have none, so they are skipped.
             function moveFocus(row, col, dRow, dCol) {
                 let r = row + dRow;
                 let c = col + dCol;
@@ -1648,7 +1615,6 @@
                     if (input) {
                         input.focus();
                         if (input.dataset.saved) {
-                            // Caret at the end, ready to type "+5".
                             input.setSelectionRange(input.value.length, input.value.length);
                         } else {
                             input.select();
@@ -1674,7 +1640,6 @@
                     return;
                 }
 
-                // Left/Right first move the caret inside the number, like Excel's edit mode.
                 const input = event.target;
                 const allSelected =
                     input.selectionStart === 0 &&
@@ -1710,9 +1675,6 @@
 
 
 
-            // Puts a NAV replenishment file into the open brand/segment grid as drafts:
-            // the source warehouse's row gets each destination's total. A cell with
-            // saved transfers gets "saved+N", so Enter adds the file's pairs to them.
             function applyReplenishment(sheets) {
                 const storeByCode = new Map(
                     stores
@@ -1724,6 +1686,8 @@
                 let filledCells = 0;
                 let filledPairs = 0;
                 let addedToSaved = 0;
+                let replacedDrafts = 0;
+                const unusable = sheets.reduce((sum, sheet) => sum + sheet.unusable, 0);
                 const unknownCodes = new Set();
                 const notInGrid = new Set();
                 const sources = [];
@@ -1732,7 +1696,7 @@
                 for (const sheet of sheets) {
                     const codes = Object.keys(sheet.totals);
                     if (!codes.length) {
-                        continue; // a warehouse sheet with nothing to send
+                        continue;
                     }
 
                     const source = storeByCode.get(sheet.sourceCode);
@@ -1772,6 +1736,9 @@
 
                         const quantity = sheet.totals[code];
                         const savedText = savedTextFor(cellKey(fromId, toId));
+                        if (String(currentDrafts[cellKey(fromId, toId)] ?? "").trim() !== "") {
+                            replacedDrafts++;
+                        }
                         updateDraft(
                             fromId,
                             toId,
@@ -1787,7 +1754,6 @@
                     }
                 }
 
-                // Long lists are cut so the status line stays readable.
                 const shortList = items =>
                     items.length > 5
                         ? `${items.slice(0, 5).join(", ")} and ${items.length - 5} more`
@@ -1803,6 +1769,12 @@
                 } else {
                     parts.push("File: nothing was filled in.");
                 }
+                if (replacedDrafts) {
+                    parts.push(`Replaced ${replacedDrafts} typed draft(s).`);
+                }
+                if (unusable) {
+                    parts.push(`${unusable} store cell(s) were not whole numbers and were left out, so totals may be short.`);
+                }
                 if (notInGrid.size) {
                     parts.push(`Not in this grid: ${shortList([...notInGrid])}.`);
                 }
@@ -1815,7 +1787,7 @@
                 }
 
                 setStatus({
-                    type: filledCells && !problems.length ? "info" : "error",
+                    type: filledCells && !problems.length && !unusable ? "info" : "error",
                     text: parts.join(" ")
                 });
             }
@@ -1838,7 +1810,6 @@
                 }
 
                 try {
-                    // Read in the browser: the file never leaves this computer.
                     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
                     applyReplenishment(readReplenishment(workbook));
                 } catch (_) {
@@ -1846,16 +1817,12 @@
                 }
             }
 
-            // Store reordering also uses drag and drop; a file drag carries "Files".
             function isFileDrag(event) {
                 return [...(event.dataTransfer?.types ?? [])].includes("Files");
             }
 
-            // dragenter/dragleave fire for every child element, so count them to
-            // know when the file has really left the page.
             const fileDragDepth = useRef(0);
 
-            // The hidden <input type="file"> behind the "Replenishment_WH ატვირთვა" button.
             const fileInputRef = useRef(null);
             const [fileOver, setFileOver] = useState(false);
 
@@ -1869,7 +1836,7 @@
 
             function handleFileDragOver(event) {
                 if (isFileDrag(event)) {
-                    event.preventDefault(); // without this the browser opens the file
+                    event.preventDefault();
                     event.dataTransfer.dropEffect = "copy";
                 }
             }
@@ -1894,9 +1861,6 @@
                 importFile(event.dataTransfer.files[0]);
             }
 
-            // Listen on the whole window, so a file dropped anywhere on the page is
-            // read instead of the browser opening it and leaving the page. Like the
-            // Ctrl+Z listener, it calls the newest handlers through a ref.
             const fileDropRef = useRef(null);
             fileDropRef.current = {
                 dragenter: handleFileDragEnter,
@@ -1919,7 +1883,6 @@
             }, []);
 
 
-            // Excel copies a block as rows split by newlines and cells split by tabs.
             function handlePaste(event, startRow, startCol) {
 
                 const lines = event.clipboardData
@@ -1927,7 +1890,6 @@
                     .replace(/\r/g, "")
                     .split("\n");
 
-                // Excel ends the copied block with a newline, which leaves one empty line.
                 if (lines.length > 1 && lines[lines.length - 1] === "") {
                     lines.pop();
                 }
@@ -1936,14 +1898,12 @@
                     line => line.split("\t").map(v => v.trim())
                 );
 
-                // A single value: let the browser paste it normally.
                 if (rows.length === 1 && rows[0].length === 1) {
                     return;
                 }
 
                 event.preventDefault();
 
-                // The whole paste is one undo step, recorded only once a cell is written.
                 let recorded = false;
 
                 let filled = 0;
@@ -1965,7 +1925,6 @@
                         const fromId = Number(fromStore.id);
                         const toId = Number(toStore.id);
 
-                        // Skip (not stop) so the cells after it stay in their columns.
                         if (fromId === toId) {
                             if (value !== "") sameStore++;
                             return;
@@ -2020,19 +1979,14 @@
                         toId
                     );
 
-                // First change in a cell starts a new undo step. The brand is part of
-                // the key, because each brand has its own grid and history.
                 const editKey = `${draftKey}|${key}`;
                 if (record && lastEditKeyRef.current !== editKey) {
                     recordUndo("edit");
                     lastEditKeyRef.current = editKey;
                 }
 
-                // Typing means you have seen the cell as it is now.
                 draftBaseRef.current[`${draftKey}|${key}`] = savedTextFor(key);
 
-                // An emptied saved cell means "delete these transfers on submit",
-                // not "no change", so it must not snap back to the saved text.
                 if (savedTextFor(key) && String(value ?? "").trim() === "") {
                     value = CLEARED_CELL;
                 }
@@ -2156,14 +2110,10 @@
                 return historyRef.current[selectionKey];
             }
 
-            // Draft objects are replaced, never changed in place, so keeping the
-            // current references is a safe snapshot.
             function snapshot() {
                 return { drafts: currentDrafts, errors: currentErrors };
             }
 
-            // Adds one step to this brand's undo list. A new change makes the redo
-            // list invalid, and the next typing starts its own step.
             function pushStep(entry) {
                 const history = historyFor(draftKey);
                 history.undo.push(entry);
@@ -2174,13 +2124,10 @@
                 lastEditKeyRef.current = null;
             }
 
-            // Call before a draft change.
             function recordUndo(label) {
                 pushStep({ label, ...snapshot() });
             }
 
-            // Call after an action that saved or deleted transfers. `before` is the
-            // snapshot taken before it. Undoing it deletes `created` and re-creates `deleted`.
             function recordSavedChange(label, before, created, deleted) {
                 if (!created.length && !deleted.length) {
                     return;
@@ -2193,8 +2140,6 @@
                 setErrorsBySelection(prev => ({ ...prev, [draftKey]: entry.errors }));
             }
 
-            // POSTs copies of deleted transfers: same stores, brand and quantity,
-            // but a new ID and today's time.
             async function createCopies(list) {
                 const payload = list.map(t => ({
                     brand: t.brand,
@@ -2212,7 +2157,6 @@
                     });
                     const created = Array.isArray(result?.created) ? result.created : [];
 
-                    // Pair each original with its copy by stores, brand and quantity.
                     const unpaired = [...created];
                     for (const original of list) {
                         const index = unpaired.findIndex(c =>
@@ -2238,10 +2182,7 @@
                 }
             }
 
-            // Applies one history step and returns the step that reverses it,
-            // or null if the user cancelled.
             async function applyStep(entry) {
-                // Follow old ID -> copy -> copy of copy, to the transfer that exists now.
                 const currentId = id => {
                     let result = Number(id);
                     while (copiedIdsRef.current[result]) {
@@ -2283,7 +2224,6 @@
                 return inverse;
             }
 
-            // Ctrl+Z moves a step from undo to redo, Ctrl+Y the other way.
             async function stepHistory(from, to, word) {
                 const history = historyFor(draftKey);
                 const entry = history[from].pop();
@@ -2313,14 +2253,11 @@
             }
 
             undoKeysRef.current = event => {
-                // Enter anywhere on the page submits, like the button. A quantity cell
-                // handles its own Enter and marks the event, so it is skipped here;
-                // buttons, links and dropdowns keep their normal Enter.
                 if (event.key === "Enter") {
                     const tag = event.target?.tagName;
                     const ownEnter =
-                        ["BUTTON", "A", "SELECT", "TEXTAREA"].includes(tag) ||
-                        event.target?.type === "file";
+                        ["INPUT", "BUTTON", "A", "SELECT", "TEXTAREA"].includes(tag) ||
+                        event.target?.isContentEditable;
                     if (
                         !event.defaultPrevented &&
                         !event.repeat &&
@@ -2338,7 +2275,6 @@
                     return;
                 }
 
-                // event.code is the physical key, so this also works with the Georgian layout.
                 const isUndo = event.code === "KeyZ" && !event.shiftKey;
                 const isRedo = event.code === "KeyY" || (event.code === "KeyZ" && event.shiftKey);
 
@@ -2360,8 +2296,6 @@
             };
 
 
-            // Saved transfers in the cells on screen for the current brand and segment.
-            // A transfer whose store is not shown in the grid is left alone.
             function gridTransfers() {
                 const rowIds = new Set(visibleStores.map(store => Number(store.id)));
                 const columnIds = new Set(destinationStores.map(store => Number(store.id)));
@@ -2373,8 +2307,6 @@
                     );
             }
 
-            // Deletes every saved transfer in the grid and empties the unsaved
-            // quantities, for the current brand and segment only.
             async function clearGrid() {
                 const saved = gridTransfers();
 
@@ -2400,7 +2332,6 @@
                     if (deleted.length) {
                         recordSavedChange("clear", before, [], deleted);
                     } else {
-                        // Every delete failed, but the drafts were cleared: keep them undoable.
                         pushStep({ label: "clear", ...before });
                     }
                 } else {
@@ -2409,8 +2340,6 @@
             }
 
 
-            // Emptying a saved cell (Delete key, or erasing all its text) deletes all
-            // its transfers at once, without Enter. Ctrl+Z re-creates them.
             async function clearSavedCell(fromId, toId) {
                 const key = cellKey(fromId, toId);
                 const saved = activeTransfersByCell.get(key);
@@ -2421,16 +2350,16 @@
                 deletingCellsRef.current.add(key);
                 const before = snapshot();
 
-                // Show the cell empty while the requests run, instead of the old text.
                 updateDraft(fromId, toId, "", false);
 
+                let deleted = [];
                 try {
-                    const deleted = await deleteTransfersInList(saved);
-                    if (deleted.length === saved.length) {
-                        clearDraft(fromId, toId);
-                    }
-                    recordSavedChange("delete", before, [], deleted);
+                    deleted = await deleteTransfersInList(saved);
+                } catch (error) {
+                    setStatus({ type: "error", text: `Delete failed: ${error.message}` });
                 } finally {
+                    clearDraft(fromId, toId);
+                    recordSavedChange("delete", before, [], deleted);
                     deletingCellsRef.current.delete(key);
                 }
             }
@@ -2555,8 +2484,6 @@
             }
 
 
-            // Sends one DELETE per transfer (there is no bulk endpoint) and keeps
-            // the ones that succeeded out of the grid. Used by the row and clear buttons.
             async function deleteTransfersInList(list) {
 
                 setStatus({
@@ -2667,7 +2594,6 @@
                     });
                 }
 
-                // The ones really deleted, so undo can re-create exactly those.
                 return list.filter(t => deletedIds.includes(Number(t.id)));
             }
 
@@ -2698,16 +2624,13 @@
                     return;
                 }
 
-                // Drafts as they were before this submit, for Ctrl+Z.
                 const before = snapshot();
 
 
                 const payload = [];
 
-                // Saved transfers an edit took away, e.g. the 5 when "10+5" became "10".
                 const removals = [];
 
-                // Cells whose edit only removes, so nothing is posted for them.
                 const removeOnlyKeys = new Set();
 
                 const validationErrors = {};
@@ -2767,7 +2690,6 @@
                         }
                     }
 
-                    // On a saved cell, "10+5+3" sends 5 and 3 as two new transfers.
                     const separatorIndex =
                         key.indexOf("-");
 
@@ -2853,13 +2775,10 @@
                         "Submitting transfers..."
                 });
 
-                // Outside the try, so the catch can still make these undoable.
                 let removedTransfers = [];
 
                 try {
 
-                    // Removals first. If any fails, stop before posting, so a cell
-                    // never ends up with the new numbers but the old ones still there.
                     const removeResults = await Promise.allSettled(
                         removals.map(t =>
                             apiFetch(`/transfers/${Number(t.id)}`, { method: "DELETE" })
@@ -2879,7 +2798,6 @@
                     }
 
                     if (removedIds.length < removals.length) {
-                        // Some were removed before the failure; keep them undoable.
                         recordSavedChange("submit", before, [], removedTransfers);
                         setStatus({
                             type: "error",
@@ -2936,8 +2854,6 @@
 
 
 
-                    // Cells that are finished: something was created there, or the
-                    // edit only removed. Their drafts are cleared.
                     const createdKeys =
                         new Set([
                             ...createdTransfers.map(
@@ -2973,7 +2889,6 @@
                         backendErrors
                     );
 
-                    // Undo deletes what this submit created and re-creates what it removed.
                     recordSavedChange("submit", before, createdTransfers, removedTransfers);
                     lastEditKeyRef.current = null;
 
@@ -3028,7 +2943,6 @@
                             `Submit failed: ${error.message}`
                     });
 
-                    // The removals may have gone through before the POST failed.
                     recordSavedChange("submit", before, [], removedTransfers);
 
                 }
@@ -3080,7 +2994,7 @@
 
             function handleStoreDragOver(event, storeId) {
                 if (isFileDrag(event)) {
-                    return; // a NAV file, handled by the page's file drop
+                    return;
                 }
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "move";
@@ -3298,8 +3212,6 @@
 
 
 
-                // A saved cell shows its transfers as "10+5". With no draft typed,
-                // the input shows that text; a draft holds the edited text, e.g. "10+5+3".
                 const savedText = savedTextFor(key);
                 const lastTransfer = savedTransfers?.[savedTransfers.length - 1];
 
@@ -3312,13 +3224,11 @@
                     ? savedTransfers
                         .map(t => `${t.quantity} (${t.submitted_at})`)
                         .join("\n") +
-                      `\nTotal: ${total}\nEdit and press Enter: +N adds, erasing a number removes it. Delete empties the cell; Enter then deletes its transfers.`
+                      `\nTotal: ${total}\nEdit and press Enter: +N adds, erasing a number removes it. Delete, or erasing all the text, deletes the cell's transfers at once (Ctrl+Z restores them).`
                     : "";
 
                 const isCleared = value === CLEARED_CELL;
 
-                // What the box shows: an emptied cell shows nothing, a draft shows the
-                // typed text, otherwise the saved transfers.
                 const shownText = isCleared ? "" : (value || savedText);
 
                 const input = (
@@ -3332,7 +3242,6 @@
 
                             value={shownText}
 
-                            // Long text like "120+45+30" widens the box up to the column width.
                             style={
                                 shownText.length > 5
                                     ? {
@@ -3346,7 +3255,6 @@
 
                             onChange={
                                 event => {
-                                    // Erasing all the text of a saved cell deletes its transfers now.
                                     if (savedTransfers && event.target.value.trim() === "") {
                                         clearSavedCell(fromId, toId);
                                         return;
@@ -3372,8 +3280,6 @@
                                 event => {
                                     handleArrowKey(event, fromIndex, toIndex);
 
-                                    // Delete empties the whole cell, like Excel. Nothing is
-                                    // saved yet: on a saved cell, Enter then deletes its transfers.
                                     if (event.key === "Delete") {
                                         event.preventDefault();
                                         if (savedTransfers) {
@@ -3384,7 +3290,6 @@
                                         return;
                                     }
 
-                                    // event.repeat: holding Enter must not send the batch twice
                                     if (
                                         event.key === "Enter" &&
                                         !event.repeat &&
@@ -3582,8 +3487,6 @@
 
                             <div className="toolbar-right">
 
-                                {/* The browser's own file input cannot be styled, so it is
-                                    hidden and this button opens it. */}
                                 <input
                                     ref={fileInputRef}
                                     type="file"
@@ -3591,7 +3494,6 @@
                                     hidden
                                     onChange={event => {
                                         importFile(event.target.files[0]);
-                                        // Cleared so choosing the same file again still fires onChange.
                                         event.target.value = "";
                                     }}
                                 />

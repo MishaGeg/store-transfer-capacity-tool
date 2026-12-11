@@ -31,7 +31,6 @@ STORES = [
     ("WH_Konserv", "warehouse"),
 ]
 
-# NAV location codes, from the company's code list (2026-12-11).
 LOCATION_CODES = {
     "ShoeGal_ Chavch": "ST1-0179",
     "ICR_Shoes": "IC1-0131",
@@ -70,10 +69,13 @@ def seed_stores():
     for name, store_type in STORES:
         existing = Store.query.filter_by(name=name).first()
         code = LOCATION_CODES.get(name)
+        if code is None:
+            print(f"Warning: no location code for {name!r}; NAV files cannot reach it.")
 
         if existing:
             existing.type = store_type
-            existing.location_code = code
+            if code is not None:
+                existing.location_code = code
             updated += 1
         else:
             db.session.add(Store(name=name, type=store_type, location_code=code))

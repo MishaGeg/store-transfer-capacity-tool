@@ -28,6 +28,17 @@ def test_seed_gives_every_store_its_location_code(client):
     assert stores == LOCATION_CODES
 
 
+def test_seed_keeps_an_existing_code_it_has_no_value_for(client, monkeypatch):
+    db.session.add(Store(name="Bata_1 Chavch", type="store", location_code="BB1-0179"))
+    db.session.commit()
+    codes_without_bata_1 = {k: v for k, v in LOCATION_CODES.items() if k != "Bata_1 Chavch"}
+    monkeypatch.setattr("seed.LOCATION_CODES", codes_without_bata_1)
+
+    seed_stores()
+
+    assert Store.query.filter_by(name="Bata_1 Chavch").one().location_code == "BB1-0179"
+
+
 def test_location_code_must_be_unique(client):
     db.session.add(Store(name="First", type="store", location_code="BB1-0179"))
     db.session.add(Store(name="Second", type="store", location_code="BB1-0179"))
