@@ -40,6 +40,8 @@ class Store(db.Model):
     name = db.Column(db.String(120), nullable=False)
     type = db.Column(db.String(20), nullable=False)
 
+    location_code = db.Column(db.String(20), unique=True, nullable=True)
+
     __table_args__ = (
         db.CheckConstraint("type IN ('store', 'warehouse')", name="check_store_type"),
     )

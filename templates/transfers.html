@@ -219,6 +219,27 @@
             pointer-events: none;
         }
 
+        .container.file-over {
+            outline: 2px dashed var(--accent);
+            outline-offset: 4px;
+            border-radius: var(--radius-md);
+        }
+
+        .file-drop-hint {
+            position: fixed;
+            top: 1rem;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            padding: .5rem .9rem;
+            border-radius: var(--radius-md);
+            background: var(--black);
+            color: var(--white);
+            font-size: 13px;
+            font-weight: 600;
+            pointer-events: none;
+        }
+
         .status {
             min-height: 18px;
             margin: 0 0 .5rem;
@@ -431,7 +452,6 @@
             background: #fdf1f3;
             border-color: #e9b5bf;
         }
-
         .cell-content {
             display: inline-flex;
             align-items: center;
@@ -599,6 +619,9 @@
         integrity="sha384-NFMPdlT9NRMyYGArFJIgafm5emdRea6aGKLXhUrnDhERRKmOn3QJsnCiZpc1+CD9"
         crossorigin="anonymous"></script>
 
+    <!-- SheetJS 0.20.3 (cdn.sheetjs.com), served by us so file reading needs no extra CDN. -->
+    <script src="{{ url_for('static', filename='vendor/xlsx-0.20.3.mini.min.js') }}"></script>
+
     <script type="text/babel">
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 
@@ -731,14 +754,25 @@
 
 
 
+        // Draft value of a saved cell that was emptied on purpose. An empty draft ""
+        // already means "no change" (the cell shows its saved text), so emptying needs
+        // its own value. It starts with a NUL character, which nobody can type.
+        const CLEARED_CELL = "\u0000cleared";
+
         // Text typed into a cell that already has transfers. With "10+5" saved:
         //   "10+5+3" adds 3,  "10" removes 5,  "10+7" removes 5 and adds 7.
         // Saved numbers that still match from the left are kept; the saved ones
         // after them are removed and the typed ones after them are added.
         function validateCellEdit(text, savedQuantities) {
+            const noChange = { value: "", error: "", quantities: [], removeCount: 0 };
+
+            // Emptied on purpose (Delete key or erasing all text): remove every transfer.
+            if (text === CLEARED_CELL) {
+                return { ...noChange, value: CLEARED_CELL, removeCount: savedQuantities.length };
+            }
+
             const compact = String(text ?? "").replace(/\s+/g, "");
             const savedText = savedQuantities.join("+");
-            const noChange = { value: "", error: "", quantities: [], removeCount: 0 };
 
             if (compact === "" || compact === savedText) {
                 return noChange;
@@ -773,6 +807,46 @@
                 quantities: numbers.slice(keep),
                 removeCount: savedQuantities.length - keep
             };
+        }
+
+
+        // Reads a NAV replenishment workbook. Each sheet with a "Transfer-From"
+        // header is one source warehouse: the cell after "Transfer-From" holds its
+        // location code, and every later column is a destination location code.
+        // Returns [{ sheetName, sourceCode, totals: { destinationCode: pairs } }].
+        function readReplenishment(workbook) {
+            const sheets = [];
+
+            for (const sheetName of workbook.SheetNames) {
+                const rows = XLSX.utils.sheet_to_json(
+                    workbook.Sheets[sheetName],
+                    { header: 1, defval: null }
+                );
+                const isFromCell = cell => String(cell ?? "").trim() === "Transfer-From";
+                const headerIndex = rows.findIndex(row => row.some(isFromCell));
+                if (headerIndex < 0) {
+                    continue;
+                }
+
+                const header = rows[headerIndex];
+                const fromCol = header.findIndex(isFromCell);
+                const sourceCode = String(header[fromCol + 1] ?? "").trim();
+                const totals = {};
+
+                for (const row of rows.slice(headerIndex + 1)) {
+                    for (let col = fromCol + 2; col < header.length; col++) {
+                        const code = String(header[col] ?? "").trim();
+                        const quantity = Number(row[col]);
+                        if (code && Number.isInteger(quantity) && quantity > 0) {
+                            totals[code] = (totals[code] || 0) + quantity;
+                        }
+                    }
+                }
+
+                sheets.push({ sheetName, sourceCode, totals });
+            }
+
+            return sheets;
         }
 
 
@@ -1118,6 +1192,10 @@
             // "segment:brand|cell". If a reload shows someone changed the cell since,
             // the draft is blocked instead of being applied to transfers you never saw.
             const draftBaseRef = useRef({});
+
+            // Cells whose transfers are being deleted right now, so a second key
+            // press during the request does not send the deletes twice.
+            const deletingCellsRef = useRef(new Set());
 
 
 
@@ -1632,6 +1710,215 @@
 
 
 
+            // Puts a NAV replenishment file into the open brand/segment grid as drafts:
+            // the source warehouse's row gets each destination's total. A cell with
+            // saved transfers gets "saved+N", so Enter adds the file's pairs to them.
+            function applyReplenishment(sheets) {
+                const storeByCode = new Map(
+                    stores
+                        .filter(store => store.location_code)
+                        .map(store => [store.location_code, store])
+                );
+
+                let recorded = false;
+                let filledCells = 0;
+                let filledPairs = 0;
+                let addedToSaved = 0;
+                const unknownCodes = new Set();
+                const notInGrid = new Set();
+                const sources = [];
+                const problems = [];
+
+                for (const sheet of sheets) {
+                    const codes = Object.keys(sheet.totals);
+                    if (!codes.length) {
+                        continue; // a warehouse sheet with nothing to send
+                    }
+
+                    const source = storeByCode.get(sheet.sourceCode);
+                    if (!source) {
+                        problems.push(`sheet ${sheet.sheetName}: unknown source ${sheet.sourceCode}`);
+                        continue;
+                    }
+
+                    const fromId = Number(source.id);
+                    if (!visibleStores.some(store => Number(store.id) === fromId)) {
+                        problems.push(`${source.name} has no ${selectedBrand} stock, so it is not a row in this grid`);
+                        continue;
+                    }
+
+                    sources.push(source.name);
+
+                    for (const code of codes) {
+                        const destination = storeByCode.get(code);
+                        if (!destination) {
+                            unknownCodes.add(code);
+                            continue;
+                        }
+
+                        const toId = Number(destination.id);
+                        if (
+                            toId === fromId ||
+                            !destinationStores.some(store => Number(store.id) === toId)
+                        ) {
+                            notInGrid.add(destination.name);
+                            continue;
+                        }
+
+                        if (!recorded) {
+                            recordUndo("file");
+                            recorded = true;
+                        }
+
+                        const quantity = sheet.totals[code];
+                        const savedText = savedTextFor(cellKey(fromId, toId));
+                        updateDraft(
+                            fromId,
+                            toId,
+                            savedText ? `${savedText}+${quantity}` : String(quantity),
+                            false
+                        );
+
+                        filledCells++;
+                        filledPairs += quantity;
+                        if (savedText) {
+                            addedToSaved++;
+                        }
+                    }
+                }
+
+                // Long lists are cut so the status line stays readable.
+                const shortList = items =>
+                    items.length > 5
+                        ? `${items.slice(0, 5).join(", ")} and ${items.length - 5} more`
+                        : items.join(", ");
+
+                const parts = [];
+                if (filledCells) {
+                    parts.push(
+                        `File: ${filledPairs} pairs in ${filledCells} cell(s) from ${sources.join(", ")}` +
+                        (addedToSaved ? `, ${addedToSaved} added to saved transfers as +N` : "") +
+                        ". Check and press Enter to submit."
+                    );
+                } else {
+                    parts.push("File: nothing was filled in.");
+                }
+                if (notInGrid.size) {
+                    parts.push(`Not in this grid: ${shortList([...notInGrid])}.`);
+                }
+                if (unknownCodes.size) {
+                    parts.push(`Codes the app does not know: ${shortList([...unknownCodes])}.`);
+                }
+                parts.push(...problems.map(problem => `${problem}.`));
+                if (!sheets.length) {
+                    parts.push("No sheet with a Transfer-From column was found.");
+                }
+
+                setStatus({
+                    type: filledCells && !problems.length ? "info" : "error",
+                    text: parts.join(" ")
+                });
+            }
+
+            async function importFile(file) {
+                if (!file) {
+                    return;
+                }
+                if (currentOptionsResult?.status !== "ready") {
+                    setStatus({ type: "error", text: "Wait for the grid to load, then drop the file again." });
+                    return;
+                }
+                if (!/\.xlsx$/i.test(file.name)) {
+                    setStatus({ type: "error", text: `${file.name} is not an .xlsx file.` });
+                    return;
+                }
+                if (file.size > 10 * 1024 * 1024) {
+                    setStatus({ type: "error", text: `${file.name} is larger than 10 MB.` });
+                    return;
+                }
+
+                try {
+                    // Read in the browser: the file never leaves this computer.
+                    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+                    applyReplenishment(readReplenishment(workbook));
+                } catch (_) {
+                    setStatus({ type: "error", text: `Could not read ${file.name}.` });
+                }
+            }
+
+            // Store reordering also uses drag and drop; a file drag carries "Files".
+            function isFileDrag(event) {
+                return [...(event.dataTransfer?.types ?? [])].includes("Files");
+            }
+
+            // dragenter/dragleave fire for every child element, so count them to
+            // know when the file has really left the page.
+            const fileDragDepth = useRef(0);
+
+            // The hidden <input type="file"> behind the "Replenishment_WH ატვირთვა" button.
+            const fileInputRef = useRef(null);
+            const [fileOver, setFileOver] = useState(false);
+
+            function handleFileDragEnter(event) {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                fileDragDepth.current++;
+                setFileOver(true);
+            }
+
+            function handleFileDragOver(event) {
+                if (isFileDrag(event)) {
+                    event.preventDefault(); // without this the browser opens the file
+                    event.dataTransfer.dropEffect = "copy";
+                }
+            }
+
+            function handleFileDragLeave(event) {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                fileDragDepth.current = Math.max(0, fileDragDepth.current - 1);
+                if (fileDragDepth.current === 0) {
+                    setFileOver(false);
+                }
+            }
+
+            function handleFileDrop(event) {
+                if (!isFileDrag(event)) {
+                    return;
+                }
+                event.preventDefault();
+                fileDragDepth.current = 0;
+                setFileOver(false);
+                importFile(event.dataTransfer.files[0]);
+            }
+
+            // Listen on the whole window, so a file dropped anywhere on the page is
+            // read instead of the browser opening it and leaving the page. Like the
+            // Ctrl+Z listener, it calls the newest handlers through a ref.
+            const fileDropRef = useRef(null);
+            fileDropRef.current = {
+                dragenter: handleFileDragEnter,
+                dragover: handleFileDragOver,
+                dragleave: handleFileDragLeave,
+                drop: handleFileDrop
+            };
+
+            useEffect(() => {
+                const listeners = Object.keys(fileDropRef.current).map(type => {
+                    const listener = event => fileDropRef.current[type](event);
+                    window.addEventListener(type, listener);
+                    return [type, listener];
+                });
+                return () => {
+                    for (const [type, listener] of listeners) {
+                        window.removeEventListener(type, listener);
+                    }
+                };
+            }, []);
+
+
             // Excel copies a block as rows split by newlines and cells split by tabs.
             function handlePaste(event, startRow, startCol) {
 
@@ -1743,6 +2030,12 @@
 
                 // Typing means you have seen the cell as it is now.
                 draftBaseRef.current[`${draftKey}|${key}`] = savedTextFor(key);
+
+                // An emptied saved cell means "delete these transfers on submit",
+                // not "no change", so it must not snap back to the saved text.
+                if (savedTextFor(key) && String(value ?? "").trim() === "") {
+                    value = CLEARED_CELL;
+                }
 
                 const parsed =
                     parseCell(key, value);
@@ -2020,6 +2313,27 @@
             }
 
             undoKeysRef.current = event => {
+                // Enter anywhere on the page submits, like the button. A quantity cell
+                // handles its own Enter and marks the event, so it is skipped here;
+                // buttons, links and dropdowns keep their normal Enter.
+                if (event.key === "Enter") {
+                    const tag = event.target?.tagName;
+                    const ownEnter =
+                        ["BUTTON", "A", "SELECT", "TEXTAREA"].includes(tag) ||
+                        event.target?.type === "file";
+                    if (
+                        !event.defaultPrevented &&
+                        !event.repeat &&
+                        !ownEnter &&
+                        !event.ctrlKey && !event.altKey && !event.metaKey &&
+                        canSubmit
+                    ) {
+                        event.preventDefault();
+                        submitTransfers();
+                    }
+                    return;
+                }
+
                 if (!(event.ctrlKey || event.metaKey) || event.altKey) {
                     return;
                 }
@@ -2091,6 +2405,33 @@
                     }
                 } else {
                     setStatus({ type: "info", text: "Unsaved quantities cleared." });
+                }
+            }
+
+
+            // Emptying a saved cell (Delete key, or erasing all its text) deletes all
+            // its transfers at once, without Enter. Ctrl+Z re-creates them.
+            async function clearSavedCell(fromId, toId) {
+                const key = cellKey(fromId, toId);
+                const saved = activeTransfersByCell.get(key);
+                if (!saved || deletingCellsRef.current.has(key)) {
+                    return;
+                }
+
+                deletingCellsRef.current.add(key);
+                const before = snapshot();
+
+                // Show the cell empty while the requests run, instead of the old text.
+                updateDraft(fromId, toId, "", false);
+
+                try {
+                    const deleted = await deleteTransfersInList(saved);
+                    if (deleted.length === saved.length) {
+                        clearDraft(fromId, toId);
+                    }
+                    recordSavedChange("delete", before, [], deleted);
+                } finally {
+                    deletingCellsRef.current.delete(key);
                 }
             }
 
@@ -2738,6 +3079,9 @@
 
 
             function handleStoreDragOver(event, storeId) {
+                if (isFileDrag(event)) {
+                    return; // a NAV file, handled by the page's file drop
+                }
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "move";
                 setDragOverStoreId(Number(storeId));
@@ -2745,6 +3089,9 @@
 
 
             function handleStoreDrop(event, targetStoreId) {
+                if (isFileDrag(event)) {
+                    return;
+                }
                 event.preventDefault();
                 const sourceStoreId = Number(
                     event.dataTransfer.getData("text/plain") || draggedStoreId
@@ -2965,8 +3312,14 @@
                     ? savedTransfers
                         .map(t => `${t.quantity} (${t.submitted_at})`)
                         .join("\n") +
-                      `\nTotal: ${total}\nEdit and press Enter: +N adds, erasing a number removes it.`
+                      `\nTotal: ${total}\nEdit and press Enter: +N adds, erasing a number removes it. Delete empties the cell; Enter then deletes its transfers.`
                     : "";
+
+                const isCleared = value === CLEARED_CELL;
+
+                // What the box shows: an emptied cell shows nothing, a draft shows the
+                // typed text, otherwise the saved transfers.
+                const shownText = isCleared ? "" : (value || savedText);
 
                 const input = (
                         <input
@@ -2977,13 +3330,13 @@
                                 } ${savedTransfers ? "locked" : ""}`
                             }
 
-                            value={value || savedText}
+                            value={shownText}
 
                             // Long text like "120+45+30" widens the box up to the column width.
                             style={
-                                (value || savedText).length > 5
+                                shownText.length > 5
                                     ? {
-                                        width: `calc(${(value || savedText).length}ch + 10px)`,
+                                        width: `calc(${shownText.length}ch + 10px)`,
                                         maxWidth: "100%"
                                     }
                                     : undefined
@@ -2992,12 +3345,18 @@
                             data-saved={savedTransfers ? "1" : undefined}
 
                             onChange={
-                                event =>
+                                event => {
+                                    // Erasing all the text of a saved cell deletes its transfers now.
+                                    if (savedTransfers && event.target.value.trim() === "") {
+                                        clearSavedCell(fromId, toId);
+                                        return;
+                                    }
                                     updateDraft(
                                         fromId,
                                         toId,
                                         event.target.value
-                                    )
+                                    );
+                                }
                             }
 
                             onPaste={
@@ -3013,15 +3372,14 @@
                                 event => {
                                     handleArrowKey(event, fromIndex, toIndex);
 
-                                    // Delete on a saved cell with no pending edit removes its last transfer.
-                                    if (
-                                        event.key === "Delete" &&
-                                        lastTransfer &&
-                                        !value
-                                    ) {
+                                    // Delete empties the whole cell, like Excel. Nothing is
+                                    // saved yet: on a saved cell, Enter then deletes its transfers.
+                                    if (event.key === "Delete") {
                                         event.preventDefault();
-                                        if (window.confirm(`Delete the last transfer in this cell (${lastTransfer.quantity})?`)) {
-                                            deleteTransfer(lastTransfer);
+                                        if (savedTransfers) {
+                                            clearSavedCell(fromId, toId);
+                                        } else if (shownText !== "") {
+                                            updateDraft(fromId, toId, "");
                                         }
                                         return;
                                     }
@@ -3125,7 +3483,12 @@
 
             return (
 
-                <div className="container">
+                <div className={`container ${fileOver ? "file-over" : ""}`}>
+                    {fileOver && (
+                        <div className="file-drop-hint">
+                            Drop the NAV file: {selectedSegment} {selectedBrand}
+                        </div>
+                    )}
                     <nav className="nav">
                         <a href="/import-stock" className="action-btn">ნაშთის განახლება</a>
                         <a href="/transfers-page" className="action-btn current">ტრანსფერები</a>
@@ -3218,6 +3581,30 @@
 
 
                             <div className="toolbar-right">
+
+                                {/* The browser's own file input cannot be styled, so it is
+                                    hidden and this button opens it. */}
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept=".xlsx"
+                                    hidden
+                                    onChange={event => {
+                                        importFile(event.target.files[0]);
+                                        // Cleared so choosing the same file again still fires onChange.
+                                        event.target.value = "";
+                                    }}
+                                />
+
+                                <button
+                                    type="button"
+                                    className="action-btn"
+                                    disabled={currentOptionsResult?.status !== "ready"}
+                                    onClick={() => fileInputRef.current?.click()}
+                                    title="Fill the open grid from a NAV replenishment file (.xlsx). You can also drag the file onto the page."
+                                >
+                                    Replenishment_WH ატვირთვა
+                                </button>
 
                                 <button
                                     type="button"

@@ -5,5 +5,7 @@
 !/templates/**
 !/migrations/
 !/migrations/**
+!/static/
+!/static/**
 **/__pycache__/
 **/*.pyc
