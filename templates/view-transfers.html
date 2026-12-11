@@ -373,9 +373,6 @@
             const byId = new Map();
 
             for (const t of transfers) {
-                if (!byId.has(t.from_store_id)) {
-                    byId.set(t.from_store_id, t.from_store_name);
-                }
                 if (!byId.has(t.to_store_id)) {
                     byId.set(t.to_store_id, t.to_store_name);
                 }
