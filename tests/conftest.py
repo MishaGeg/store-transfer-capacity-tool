@@ -39,3 +39,14 @@ def logged_in_client(client):
     response = client.post("/login", json={"username" : "testuser", "password" : "secret123"}) 
     assert response.status_code == 200
     return client
+
+
+@pytest.fixture
+def admin_client(client):
+    user = User(username="admin", role="admin")
+    user.set_password("secret123")
+    db.session.add(user)
+    db.session.commit()
+    response = client.post("/login", json={"username": "admin", "password": "secret123"})
+    assert response.status_code == 200
+    return client

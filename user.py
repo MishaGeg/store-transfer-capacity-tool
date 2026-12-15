@@ -5,8 +5,10 @@ from flask import Blueprint, current_app, render_template, request, session
 from flask_login import login_user, logout_user
 from sqlalchemy.exc import SQLAlchemyError
 
+from catalog import BRAND_SCOPES
 from extensions import limiter
 from models import User, db
+from permissions import MANAGEMENT_ROLES
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -47,7 +49,7 @@ def login():
     session["password_fingerprint"] = user.password_fingerprint()
     session.permanent = True
 
-    if user.role == "supply_chain":
+    if user.role in MANAGEMENT_ROLES:
         next_page = "/transfers-page"
     else:
         next_page = "/public-transfers"
@@ -79,10 +81,14 @@ def prompt_password():
 @click.option(
     "--role",
     required=True,
-    type=click.Choice(["supply_chain", "store_manager"]),
+    type=click.Choice(["admin", "supply_chain", "store_manager"]),
 )
-def create_user(username, role):
+@click.option("--brand-scope", type=click.Choice(sorted(BRAND_SCOPES)))
+def create_user(username, role, brand_scope):
     username = username.strip()
+
+    if brand_scope and role != "supply_chain":
+        raise click.ClickException("Only supply_chain accounts can have a brand scope.")
 
     if not username or len(username) > 120:
         raise click.ClickException("Username must contain 1–120 characters.")
@@ -93,7 +99,7 @@ def create_user(username, role):
         raise click.ClickException("Username already exists.")
 
     password = prompt_password()
-    user = User(username=username, role=role)
+    user = User(username=username, role=role, brand_scope=brand_scope)
     user.set_password(password)
     db.session.add(user)
 
@@ -126,3 +132,26 @@ def reset_password(username):
         raise click.ClickException("Could not reset the password.") from None
 
     click.echo(f"Updated password for: {user.username}")
+
+
+@auth_bp.cli.command("set-brand-scope")
+@click.argument("username")
+@click.argument("brand_scope", type=click.Choice([*sorted(BRAND_SCOPES), "ALL"]))
+def set_brand_scope(username, brand_scope):
+    user = User.query.filter_by(username=username.strip()).first()
+
+    if user is None:
+        raise click.ClickException("Username does not exist.")
+    if brand_scope != "ALL" and user.role != "supply_chain":
+        raise click.ClickException("Only supply_chain accounts can have a brand scope.")
+
+    user.brand_scope = None if brand_scope == "ALL" else brand_scope
+
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        current_app.logger.exception("Could not save the brand scope")
+        db.session.rollback()
+        raise click.ClickException("Could not save the brand scope.") from None
+
+    click.echo(f"Brand scope for {user.username}: {brand_scope}")

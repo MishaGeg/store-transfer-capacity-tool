@@ -5,6 +5,8 @@ from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from catalog import BRAND_SCOPES
+
 db = SQLAlchemy()
 
 
@@ -15,6 +17,7 @@ class User(UserMixin, db.Model):
     username = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False)
+    brand_scope = db.Column(db.String(20), nullable=True)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -25,10 +28,23 @@ class User(UserMixin, db.Model):
     def password_fingerprint(self):
         return sha256(self.password_hash.encode()).hexdigest()
 
+    def editable_pairs(self):
+        if self.brand_scope is None:
+            return None
+        return [list(pair) for pair in BRAND_SCOPES[self.brand_scope]]
+
+    def can_edit_pair(self, brand, segment):
+        return self.brand_scope is None or (brand, segment) in BRAND_SCOPES[self.brand_scope]
+
     __table_args__ = (
         db.CheckConstraint(
-            "role IN ('supply_chain', 'store_manager')",
+            "role IN ('admin', 'supply_chain', 'store_manager')",
             name="check_user_role",
+        ),
+        db.CheckConstraint(
+            "brand_scope IS NULL OR (role = 'supply_chain' AND brand_scope IN "
+            "('AWLAB', 'BAMBINO', 'BATA', 'CORSO', 'SCARPIERA', 'STUDIO'))",
+            name="check_user_brand_scope",
         ),
     )
 

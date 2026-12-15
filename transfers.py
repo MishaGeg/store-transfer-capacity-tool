@@ -1,8 +1,8 @@
 from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, render_template, request
-from flask_login import login_required
-from sqlalchemy import func
+from flask_login import current_user, login_required
+from sqlalchemy import func, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
@@ -21,7 +21,9 @@ def transfers_page():
     brands_by_segment = {}
 
     for age_group in AGE_GROUPS:
-        brands_by_segment[age_group] = get_brands_by_age_group(age_group)
+        brands = [b for b in get_brands_by_age_group(age_group) if current_user.can_edit_pair(b, age_group)]
+        if brands:
+            brands_by_segment[age_group] = brands
 
     return render_template("transfers.html", brands_by_segment=brands_by_segment)
 
@@ -37,6 +39,8 @@ def transfer_options():
     brand = request.args.get("brand", "").strip().upper()
     if not is_valid_pair(brand, age_group):
         return jsonify({"error": "valid brand and segment are required"}), 400
+    if not current_user.can_edit_pair(brand, age_group):
+        return jsonify({"error": "you can only plan your own brands"}), 403
 
     stock_rows = (
         db.session.query(StockSnapshot.store_id)
@@ -140,6 +144,13 @@ def total_free_space(store, stock_by_store, inbound_by_store):
     return store.total_capacity - current_stock - recent_transfers
 
 
+def own_brand_filter(query):
+    pairs = current_user.editable_pairs()
+    if pairs is None:
+        return query
+    return query.filter(tuple_(PlannedTransfer.brand, PlannedTransfer.segment).in_(pairs))
+
+
 @transfers_bp.route("/transfers", methods=["POST"])
 @supply_chain_required
 def create_transfers():
@@ -177,6 +188,9 @@ def create_transfers():
             errors.append(
                 {"index": row_num, "error": "invalid brand/segment combination"}
             )
+            continue
+        if not current_user.can_edit_pair(t["brand"], t["segment"]):
+            errors.append({"index": row_num, "error": "you can only plan your own brands"})
             continue
         if not 1 <= t["quantity"] <= 2_147_483_647:
             errors.append({"index": row_num, "error": "quantity must be between 1 and 2147483647"})
@@ -251,6 +265,8 @@ def delete_transfer(id):
     result = PlannedTransfer.query.filter_by(id=id).first()
     if not result:
         return jsonify({"error": "wrong transfer id"}), 404
+    if not current_user.can_edit_pair(result.brand, result.segment):
+        return jsonify({"error": "you can only delete your own brands"}), 403
     try:
         db.session.delete(result)
         db.session.commit()
@@ -274,7 +290,7 @@ def show_transfers():
             "from_store_id": s.from_store_id,
             "to_store_id": s.to_store_id,
         }
-        for s in PlannedTransfer.query.filter(recent_transfer_filter()).all()
+        for s in own_brand_filter(PlannedTransfer.query.filter(recent_transfer_filter())).all()
     ]
     return jsonify(transfers)
 
@@ -291,6 +307,12 @@ def view_transfers():
 
     FromStore = aliased(Store)
     ToStore = aliased(Store)
+    query = (
+        db.session.query(PlannedTransfer, FromStore, ToStore)
+        .join(FromStore, PlannedTransfer.from_store_id == FromStore.id)
+        .join(ToStore, PlannedTransfer.to_store_id == ToStore.id)
+        .filter(recent_transfer_filter())
+    )
     transfers = [
         {
             "id": s.id,
@@ -303,10 +325,6 @@ def view_transfers():
             "from_store_id": s.from_store_id,
             "to_store_id": s.to_store_id,
         }
-        for s, f, t in db.session.query(PlannedTransfer, FromStore, ToStore)
-        .join(FromStore, PlannedTransfer.from_store_id == FromStore.id)
-        .join(ToStore, PlannedTransfer.to_store_id == ToStore.id)
-        .filter(recent_transfer_filter())
-        .all()
+        for s, f, t in own_brand_filter(query).all()
     ]
     return jsonify(transfers)

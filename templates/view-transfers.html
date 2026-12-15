@@ -300,7 +300,7 @@
 <body>
 
     <div class="container">
-        {% if current_user.role == "supply_chain" %}
+        {% if current_user.role in ("admin", "supply_chain") %}
         <nav class="nav">
             <a href="/import-stock" class="action-btn">ნაშთის განახლება</a>
             <a href="/transfers-page" class="action-btn">ტრანსფერები</a>
@@ -312,7 +312,7 @@
 
         <div class="page-header">
             <h2>ტრანსფერები</h2>
-            {% if current_user.role != "supply_chain" %}
+            {% if current_user.role not in ("admin", "supply_chain") %}
             <button type="button" class="action-btn" id="logoutBtn">გასვლა</button>
             {% endif %}
         </div>

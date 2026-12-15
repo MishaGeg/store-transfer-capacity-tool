@@ -1,4 +1,5 @@
 from flask import Blueprint, current_app, jsonify, render_template, request
+from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
 from catalog import BRAND_SEGMENTS, is_valid_pair
@@ -66,13 +67,25 @@ def read_capacity(data):
 @capacities_bp.route("/edit-capacities")
 @supply_chain_required
 def edit_capacities():
-    return render_template("edit-capacities.html")
+    return render_template(
+        "edit-capacities.html",
+        can_edit_total=current_user.role == "admin",
+        editable_pairs=current_user.editable_pairs(),
+    )
 
 
 @capacities_bp.route("/capacities", methods=["GET"])
 @supply_chain_required
 def show_capacities():
-    return jsonify(capacity_list())
+    stores = capacity_list()
+    if current_user.brand_scope is not None:
+        for store in stores:
+            store["capacities"] = [
+                pair for pair in store["capacities"]
+                if current_user.can_edit_pair(pair["brand"], pair["segment"])
+            ]
+        stores = [store for store in stores if store["capacities"]]
+    return jsonify(stores)
 
 
 @capacities_bp.route("/capacities/<int:store_id>/<brand>/<segment>", methods=["PUT"])
@@ -84,6 +97,9 @@ def update_capacities(store_id, brand, segment):
         or db.session.get(Store, store_id) is None
     ):
         return jsonify({"error": "wrong store/brand/segment"}), 404
+
+    if not current_user.can_edit_pair(brand, segment):
+        return jsonify({"error": "you can only change your own brands"}), 403
 
     new_capacity, error = read_capacity(request.get_json(silent=True))
     if error:

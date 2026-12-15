@@ -126,7 +126,14 @@ python -m flask --app app db upgrade
 ```
 
 Migration `27db4bdd6a21` assigns existing accounts the `supply_chain` role.
-New accounts require an explicit role.
+New accounts require an explicit role. The `admin` role (migration
+`c9e2a4f6b718`) can do everything `supply_chain` can and is the only role that
+can change a store's total capacity. A `supply_chain` account can be limited to
+its own brands with `--brand-scope` (AWLAB, BAMBINO, BATA, CORSO, SCARPIERA or
+STUDIO; AWLAB also covers ECOMM Adults, BAMBINO also covers ECCO Kids and GEOX Kids). Change it later with
+`python -m flask --app app auth set-brand-scope <username> <scope>`, where `ALL`
+removes the limit. Migration `d3f8b2c6a14e` gives existing `supply_chain`
+accounts named after a scope (for example `bata`) that scope.
 
 For Docker Compose, use the separate owner-only migration service. Check the
 current revision without changing the schema:
@@ -207,6 +214,7 @@ import and configure them through the application.
 Create a supply-chain account and individual store-manager accounts:
 
 ```powershell
+python -m flask --app app auth create-user admin --role admin
 python -m flask --app app auth create-user planner --role supply_chain
 python -m flask --app app auth create-user manager --role store_manager
 ```

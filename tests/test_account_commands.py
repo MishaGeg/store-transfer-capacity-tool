@@ -31,7 +31,9 @@ def test_create_user_with_prompted_password(client, role):
 
 
 @pytest.mark.parametrize("arguments,password_input", [
-    (["anna", "--role", "admin"], ""),
+    (["anna", "--role", "owner"], ""),
+    (["anna", "--role", "store_manager", "--brand-scope", "BATA"], "password\npassword\n"),
+    (["anna", "--role", "supply_chain", "--brand-scope", "ECCO"], "password\npassword\n"),
     (["anna"], ""),
     (["   ", "--role", "store_manager"], "password\npassword\n"),
     (["a" * 121, "--role", "store_manager"], "password\npassword\n"),
@@ -153,3 +155,19 @@ def test_failed_commit_rolls_back_account_command(client, monkeypatch, command, 
         assert User.query.count() == 0
     else:
         assert User.query.filter_by(username="anna").one().check_password("old-password")
+
+
+def test_create_and_change_brand_scope(client):
+    runner = client.application.test_cli_runner()
+    result = runner.invoke(
+        args=["auth", "create-user", "bata", "--role", "supply_chain", "--brand-scope", "BATA"],
+        input="new-password\nnew-password\n",
+    )
+    assert result.exit_code == 0
+    assert User.query.filter_by(username="bata").one().brand_scope == "BATA"
+
+    assert runner.invoke(args=["auth", "set-brand-scope", "bata", "AWLAB"]).exit_code == 0
+    assert User.query.filter_by(username="bata").one().editable_brands() == ["AWLAB", "ECOMM"]
+    assert runner.invoke(args=["auth", "set-brand-scope", "bata", "ALL"]).exit_code == 0
+    assert User.query.filter_by(username="bata").one().brand_scope is None
+    assert runner.invoke(args=["auth", "set-brand-scope", "missing", "BATA"]).exit_code != 0

@@ -52,6 +52,7 @@ def test_anonymous_cannot_view_transfers(client, path):
 
 
 @pytest.mark.parametrize("role,next_page", [
+    ("admin", "/transfers-page"),
     ("supply_chain", "/transfers-page"),
     ("store_manager", "/public-transfers"),
 ])
@@ -74,7 +75,7 @@ def test_roles_can_view_transfers_and_receive_login_destination(client, role, ne
     assert client.get("/view-transfers").status_code == 401
 
 
-@pytest.mark.parametrize("role", ["supply_chain", "store_manager"])
+@pytest.mark.parametrize("role", ["admin", "supply_chain", "store_manager"])
 def test_viewing_page_navigation_matches_role(client, role):
     user = User(username="viewer", role=role)
     user.set_password("test-password")
@@ -91,12 +92,19 @@ def test_viewing_page_navigation_matches_role(client, role):
     assert '<h2>ტრანსფერები</h2>' in html
 
     for path in ("/import-stock", "/transfers-page", "/edit-capacities"):
-        assert (f'href="{path}"' in html) == (role == "supply_chain")
+        assert (f'href="{path}"' in html) == (role != "store_manager")
 
-    if role == "supply_chain":
+    if role != "store_manager":
         assert '<nav class="nav">' in html
         assert 'href="/public-transfers" class="action-btn current" aria-current="page"' in html
         assert html.index('id="logoutBtn"') < html.index('<h2>')
     else:
         assert '<nav class="nav">' not in html
         assert html.index('<h2>') < html.index('id="logoutBtn"')
+
+
+
+@pytest.mark.parametrize("method,path", MANAGEMENT_REQUESTS)
+def test_admin_can_access_management(admin_client, method, path):
+    response = admin_client.open(path, method=method)
+    assert response.status_code not in (401, 403)

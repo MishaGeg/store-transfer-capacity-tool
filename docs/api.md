@@ -13,9 +13,13 @@ upload workbooks as multipart form data.
 
 Login is limited to ten requests per minute per client IP and returns HTTP 429
 when the limit is exceeded. A successful login returns a role-specific
-`next_page`. Sessions expire after one hour of inactivity. Both roles can read
-`/view-transfers`. Management endpoints require `supply_chain` and return
-HTTP 403 for a signed-in store manager.
+`next_page`. Sessions expire after one hour of inactivity. All roles can read
+`/view-transfers`. Management endpoints require `supply_chain` or `admin` and
+return HTTP 403 for a signed-in store manager. Setting a store's total capacity
+requires `admin` and returns HTTP 403 for every other role. A `supply_chain`
+account with a brand scope can change only its own brand capacities (AWLAB
+also covers ECOMM, BAMBINO also covers ECCO and GEOX Kids); other brands return
+HTTP 403.
 
 ## Endpoints
 
@@ -32,7 +36,7 @@ HTTP 403 for a signed-in store manager.
 | GET | `/view-transfers` | View transfers from the last five days with source and destination names |
 | GET | `/capacities` | List brand/age-group capacities by location |
 | PUT | `/capacities/<store_id>/<brand>/<segment>` | Set a brand/age-group capacity with `{"capacity": 125}`, e.g. `/capacities/3/ECCO/ADULTS` |
-| PUT | `/stores/<store_id>/total-capacity` | Set a store's total footwear capacity with `{"capacity": 9500}` |
+| PUT | `/stores/<store_id>/total-capacity` | Admin only: set a store's total footwear capacity with `{"capacity": 9500}` |
 | POST | `/import-stock` | Upload an `.xlsx` file in form field `file`; replaces all stored stock (400 and no change if no row is accepted) |
 | GET | `/current-stock` | List stored stock quantities |
 | GET | `/last-stock-update` | Get the newest stock timestamp |

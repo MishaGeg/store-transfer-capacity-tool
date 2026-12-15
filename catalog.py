@@ -18,6 +18,15 @@ BRAND_SEGMENTS = (
 
 AGE_GROUPS = ("ADULTS", "KIDS")
 
+BRAND_SCOPES = {
+    "AWLAB": (("AWLAB", "ADULTS"), ("AWLAB", "KIDS"), ("ECOMM", "ADULTS")),
+    "BAMBINO": (("BAMB", "KIDS"), ("ECCO", "KIDS"), ("GEOX", "KIDS")),
+    "BATA": (("BATA", "ADULTS"),),
+    "CORSO": (("CORSO", "ADULTS"), ("CORSO", "KIDS")),
+    "SCARPIERA": (("SCARPIERA", "ADULTS"),),
+    "STUDIO": (("STUDIO", "ADULTS"),),
+}
+
 def is_valid_pair(brand, age_group):
     return (brand, age_group) in BRAND_SEGMENTS
 

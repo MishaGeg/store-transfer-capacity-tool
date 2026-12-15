@@ -1,9 +1,11 @@
+import json
+import re
 from datetime import datetime, timedelta
 
 import pytest
 
 from catalog import get_brands_by_age_group, is_valid_pair
-from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
+from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, User, db
 
 
 def add_store(name, store_type="store"):
@@ -126,22 +128,37 @@ def test_capacity_update_creates_updates_and_rejects_invalid_input(logged_in_cli
     assert logged_in_client.put("/capacities/999/ECCO/ADULTS", json={"capacity": 1}).status_code == 404
 
 
-def test_total_capacity_update_saves_overwrites_and_rejects_invalid_input(logged_in_client):
+def test_total_capacity_update_saves_overwrites_and_rejects_invalid_input(admin_client):
     store = add_store("City Store")
     url = f"/stores/{store.id}/total-capacity"
 
-    assert logged_in_client.put(url, json={"capacity": 900}).get_json() == {
+    assert admin_client.put(url, json={"capacity": 900}).get_json() == {
         "store_id": store.id,
         "total_capacity": 900,
     }
-    assert logged_in_client.put(url, json={"capacity": 0}).get_json()["total_capacity"] == 0
+    assert admin_client.put(url, json={"capacity": 0}).get_json()["total_capacity"] == 0
     assert db.session.get(Store, store.id).total_capacity == 0
-    assert logged_in_client.put(url, json={"capacity": -1}).status_code == 400
-    assert logged_in_client.put(url, json={"capacity": True}).status_code == 400
-    assert logged_in_client.put(url, json={"capacity": 2_147_483_648}).status_code == 400
-    assert logged_in_client.put(url, json=[900]).status_code == 400
-    assert logged_in_client.put("/stores/999/total-capacity", json={"capacity": 1}).status_code == 404
-    assert logged_in_client.put("/stores/0/total-capacity", json={"capacity": 1}).status_code == 404
+    assert admin_client.put(url, json={"capacity": -1}).status_code == 400
+    assert admin_client.put(url, json={"capacity": True}).status_code == 400
+    assert admin_client.put(url, json={"capacity": 2_147_483_648}).status_code == 400
+    assert admin_client.put(url, json=[900]).status_code == 400
+    assert admin_client.put("/stores/999/total-capacity", json={"capacity": 1}).status_code == 404
+    assert admin_client.put("/stores/0/total-capacity", json={"capacity": 1}).status_code == 404
+
+
+def test_only_admin_can_change_total_capacity(logged_in_client):
+    store = add_store("City Store")
+    response = logged_in_client.put(f"/stores/{store.id}/total-capacity", json={"capacity": 900})
+    assert response.status_code == 403
+    assert db.session.get(Store, store.id).total_capacity is None
+    assert logged_in_client.put(f"/capacities/{store.id}/ECCO/ADULTS", json={"capacity": 50}).status_code == 200
+
+
+@pytest.mark.parametrize("fixture,expected", [("logged_in_client", "false"), ("admin_client", "true")])
+def test_capacities_page_shows_total_edit_only_to_admin(request, fixture, expected):
+    response = request.getfixturevalue(fixture).get("/edit-capacities")
+    html = response.get_data(as_text=True)
+    assert f"const CAN_EDIT_TOTAL = {expected};" in html
 
 
 def test_transfer_options_calculate_total_free_space_across_all_brands(logged_in_client):
@@ -330,3 +347,97 @@ def test_transfer_page_embeds_catalog_and_removed_routes_are_gone(logged_in_clie
     assert logged_in_client.get("/capacity-check").status_code == 404
     assert logged_in_client.get("/capacity-groups").status_code == 404
     assert logged_in_client.get("/transfer-stores").status_code == 404
+
+
+def login_brand_user(client, brand_scope):
+    user = User(username="branduser", role="supply_chain", brand_scope=brand_scope)
+    user.set_password("secret123")
+    db.session.add(user)
+    db.session.commit()
+    assert client.post("/login", json={"username": "branduser", "password": "secret123"}).status_code == 200
+
+
+@pytest.mark.parametrize("brand_scope,allowed,blocked", [
+    ("AWLAB", [("AWLAB", "KIDS"), ("ECOMM", "ADULTS")], [("BATA", "ADULTS"), ("ECCO", "ADULTS")]),
+    ("BAMBINO", [("BAMB", "KIDS")], [("BATA", "ADULTS"), ("GEOX", "KIDS")]),
+    ("BATA", [("BATA", "ADULTS")], [("BAMB", "KIDS"), ("ECOMM", "ADULTS")]),
+    ("CORSO", [("CORSO", "ADULTS"), ("CORSO", "KIDS")], [("STUDIO", "ADULTS")]),
+    ("SCARPIERA", [("SCARPIERA", "ADULTS")], [("STUDIO", "ADULTS")]),
+    ("STUDIO", [("STUDIO", "ADULTS")], [("SCARPIERA", "ADULTS"), ("REPLAY", "ADULTS")]),
+])
+def test_brand_user_can_change_only_own_brands(client, brand_scope, allowed, blocked):
+    store = add_store("City Store")
+    login_brand_user(client, brand_scope)
+
+    for brand, segment in allowed:
+        response = client.put(f"/capacities/{store.id}/{brand}/{segment}", json={"capacity": 40})
+        assert response.status_code == 200
+    for brand, segment in blocked:
+        response = client.put(f"/capacities/{store.id}/{brand}/{segment}", json={"capacity": 40})
+        assert response.status_code == 403
+    assert client.put(f"/stores/{store.id}/total-capacity", json={"capacity": 40}).status_code == 403
+    assert sorted(c.brand for c in BrandCapacity.query.all()) == sorted(b for b, _ in allowed)
+
+
+def test_capacities_page_lists_editable_brands(client, logged_in_client):
+    assert "const EDITABLE_BRANDS = null;" in logged_in_client.get("/edit-capacities").get_data(as_text=True)
+    logged_in_client.post("/logout")
+    login_brand_user(client, "AWLAB")
+    html = client.get("/edit-capacities").get_data(as_text=True)
+    assert 'const EDITABLE_BRANDS = ["AWLAB", "ECOMM"];' in html
+
+
+def test_brand_user_sees_only_stores_with_own_brands(client):
+    awlab_store = add_store("Awlab Store")
+    ecomm_store = add_store("Ecomm Store")
+    bata_store = add_store("Bata Store")
+    empty_store = add_store("Empty Store")
+    add_stock(awlab_store, "AWLAB", 10)
+    add_stock(awlab_store, "BATA", 5)
+    add_stock(ecomm_store, "ECOMM", 3)
+    add_stock(bata_store, "BATA", 8)
+    db.session.commit()
+    login_brand_user(client, "AWLAB")
+
+    stores = client.get("/capacities").get_json()
+    assert [s["store_name"] for s in stores] == ["Awlab Store", "Ecomm Store"]
+    assert [p["brand"] for p in stores[0]["capacities"]] == ["AWLAB"]
+    assert [p["brand"] for p in stores[1]["capacities"]] == ["ECOMM"]
+    assert empty_store.name not in [s["store_name"] for s in stores]
+
+
+def test_brand_user_plans_only_own_brands(client):
+    source = add_store("Source")
+    destination = add_store("Destination")
+    now = datetime.now()
+    bata_transfer = PlannedTransfer(
+        brand="BATA", segment="ADULTS", quantity=5, submitted_at=now,
+        from_store_id=source.id, to_store_id=destination.id,
+    )
+    awlab_transfer = PlannedTransfer(
+        brand="AWLAB", segment="KIDS", quantity=3, submitted_at=now,
+        from_store_id=source.id, to_store_id=destination.id,
+    )
+    db.session.add_all([bata_transfer, awlab_transfer])
+    db.session.commit()
+    login_brand_user(client, "AWLAB")
+
+    html = client.get("/transfers-page").get_data(as_text=True)
+    brands = json.loads(re.search(r"data-brands-by-segment='([^']*)'", html).group(1))
+    assert brands == {"ADULTS": ["AWLAB", "ECOMM"], "KIDS": ["AWLAB"]}
+
+    assert client.get("/transfer-options?brand=AWLAB&segment=KIDS").status_code == 200
+    assert client.get("/transfer-options?brand=BATA&segment=ADULTS").status_code == 403
+
+    response = client.post("/transfers", json={"transfers": [
+        {"brand": "ECOMM", "segment": "ADULTS", "quantity": 2, "from_store_id": source.id, "to_store_id": destination.id},
+        {"brand": "BATA", "segment": "ADULTS", "quantity": 2, "from_store_id": source.id, "to_store_id": destination.id},
+    ]})
+    assert response.status_code == 207
+    assert response.get_json()["errors"] == [{"index": 1, "error": "you can only plan your own brands"}]
+
+    assert {t["brand"] for t in client.get("/transfers").get_json()} == {"AWLAB", "ECOMM"}
+    assert {t["brand"] for t in client.get("/view-transfers").get_json()} == {"AWLAB", "ECOMM"}
+    assert client.delete(f"/transfers/{bata_transfer.id}").status_code == 403
+    assert client.delete(f"/transfers/{awlab_transfer.id}").status_code == 200
+    assert PlannedTransfer.query.filter_by(brand="BATA").count() == 1

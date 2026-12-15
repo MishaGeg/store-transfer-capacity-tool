@@ -14,7 +14,7 @@ The **5** in the West Store row is the saved plan. The green **85** above the Ea
 
 - **Live free space** per destination: brand capacity minus current footwear stock minus inbound plans from the last five days. [How it works](docs/how-it-works.md#available-space)
 - **Excel stock import** with per-row validation and skipped-row reasons.
-- **Two roles:** supply chain specialists plan and manage; store managers view incoming plans read-only.
+- **Three roles:** supply chain specialists plan and manage; an admin can also set store total capacities; store managers view incoming plans read-only.
 - **Secure by default:** session login with CSRF tokens, per-IP login rate limiting in Redis, one-hour idle timeout, and a restricted database role for the app.
 - **Operated in production** on EC2 behind HTTPS, with nightly S3 backups, a five-minute readiness check, and a [runbook](docs/runbook.md) for alerts.
 

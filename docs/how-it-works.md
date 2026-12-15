@@ -7,17 +7,17 @@
 | Page | Path | Access |
 | --- | --- | --- |
 | Login | `/login` | Public |
-| Plan transfers | `/transfers-page` | Supply chain |
-| Import stock | `/import-stock` | Supply chain |
-| Edit capacities | `/edit-capacities` | Supply chain |
-| View planned transfers | `/public-transfers` | Both roles, login required, read-only |
+| Plan transfers | `/transfers-page` | Supply chain and admin |
+| Import stock | `/import-stock` | Supply chain and admin |
+| Edit capacities | `/edit-capacities` | Supply chain and admin; only admin can change a store's total; brand-scoped accounts see and change only their own brands, in stores that stock them |
+| View planned transfers | `/public-transfers` | All roles, login required, read-only |
 
 - Saved transfer cells are locked. To change a saved transfer, delete it and submit a replacement.
 - Drag store headers or row labels to reorder the grid. The order is saved in the browser's local storage.
 - The viewing page can filter incoming transfers by destination store. The filter is a display convenience, not a restriction to one manager's store. Both the page and its API require login.
 - The viewing page and the management grid show transfers submitted within the last five days.
-- The legacy route name `/public-transfers` refers to the view shared by both signed-in roles.
-- Supply chain users see management navigation; store managers see viewing and logout only.
+- The legacy route name `/public-transfers` refers to the view shared by all signed-in roles.
+- Supply chain and admin users see management navigation; store managers see viewing and logout only.
 
 ## Available space
 

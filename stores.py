@@ -3,7 +3,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from capacities import read_capacity
 from models import Store, db
-from permissions import supply_chain_required
+from permissions import admin_required, supply_chain_required
 
 stores_bp = Blueprint("stores", __name__)
 
@@ -18,7 +18,7 @@ def show_stores():
 
 
 @stores_bp.route("/stores/<int:store_id>/total-capacity", methods=["PUT"])
-@supply_chain_required
+@admin_required
 def update_total_capacity(store_id):
     store = db.session.get(Store, store_id) if 1 <= store_id <= 2_147_483_647 else None
     if store is None:
