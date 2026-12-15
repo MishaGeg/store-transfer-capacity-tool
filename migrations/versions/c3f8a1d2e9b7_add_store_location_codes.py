@@ -1,11 +1,3 @@
-"""Add store location codes
-
-Revision ID: c3f8a1d2e9b7
-Revises: 27db4bdd6a21
-Create Date: 2026-12-11 12:00:00.000000
-
-"""
-
 import sqlalchemy as sa
 from alembic import op
 

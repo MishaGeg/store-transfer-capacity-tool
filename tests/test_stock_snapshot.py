@@ -1,4 +1,7 @@
 from datetime import datetime
+from io import BytesIO
+
+from openpyxl import Workbook
 
 from models import StockSnapshot, Store, db
 from stock_snapshot import validate_stock_data, write_stock_data
@@ -33,6 +36,25 @@ def test_validate_stock_data_aggregates_valid_rows_and_reports_invalid_ones():
     ]
 
 
+def test_validate_stock_data_skips_rows_without_a_real_brand():
+    sheet = FakeSheet([
+        ("FOOTWEAR", None, None, None, "test_store", "ADULTS", 2),
+        ("FOOTWEAR", None, None, " - ", "test_store", "ADULTS", 184),
+        ("FOOTWEAR", None, None, "No Brand", "test_store", "ADULTS", 7),
+        ("FOOTWEAR", None, None, "ECCO", "test_store", "ADULTS", 5),
+    ])
+
+    processed, skipped, totals = validate_stock_data(sheet, {"test_store": 7})
+
+    assert processed == 1
+    assert totals == {(7, "ECCO", "FOOTWEAR", "ADULTS"): 5}
+    assert skipped == [
+        {"row": 2, "reason": "ცარიელი ბრენდის დასახელება"},
+        {"row": 3, "reason": "ცარიელი ბრენდის დასახელება"},
+        {"row": 4, "reason": "ცარიელი ბრენდის დასახელება"},
+    ]
+
+
 def test_write_stock_data_creates_then_replaces_snapshot_quantity(client):
     store = Store(name="test_store", type="store")
     db.session.add(store)
@@ -46,6 +68,46 @@ def test_write_stock_data_creates_then_replaces_snapshot_quantity(client):
     snapshot = StockSnapshot.query.one()
     assert snapshot.quantity == 15
     assert snapshot.snapshot_date >= first_updated_at
+
+def test_write_stock_data_deletes_stock_missing_from_the_new_import(client):
+    store = Store(name="test_store", type="store")
+    db.session.add(store)
+    db.session.commit()
+    write_stock_data({
+        (store.id, "BAMB", "FOOTWEAR", "ADULTS"): 1214,
+        (store.id, "ECCO", "FOOTWEAR", "ADULTS"): 10,
+    })
+
+    write_stock_data({
+        (store.id, "BAMB", "FOOTWEAR", "KIDS"): 1415,
+        (store.id, "ECCO", "FOOTWEAR", "ADULTS"): 12,
+    })
+
+    assert {(row.brand, row.segment, row.quantity) for row in StockSnapshot.query.all()} == {
+        ("BAMB", "KIDS", 1415),
+        ("ECCO", "ADULTS", 12),
+    }
+
+
+def test_import_without_valid_rows_keeps_existing_stock(logged_in_client):
+    store = Store(name="test_store", type="store")
+    db.session.add(store)
+    db.session.commit()
+    write_stock_data({(store.id, "ECCO", "FOOTWEAR", "ADULTS"): 10})
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Category", "", "", "Brand", "Store", "Segment", "Quantity"])
+    sheet.append(["FOOTWEAR", None, None, "ECCO", "Unknown store", "ADULTS", 5])
+    upload = BytesIO()
+    workbook.save(upload)
+    upload.seek(0)
+
+    response = logged_in_client.post("/import-stock", data={"file": (upload, "stock.xlsx")})
+
+    assert response.status_code == 400
+    assert response.get_json()["skipped"] == [{"row": 2, "reason": "არასწორი მაღაზია: Unknown store"}]
+    assert StockSnapshot.query.one().quantity == 10
+
 
 def test_write_stock_data_keeps_adult_and_kids_stock_separate(client):
     store = Store(name="segment_store", type="store")

@@ -63,7 +63,6 @@ def logout():
 
 
 def prompt_password():
-    """Read and confirm a password, displaying asterisks while typing."""
     password = getpass("Password: ", echo_char="*")
     if not password:
         raise click.ClickException("Password cannot be empty.")
@@ -83,7 +82,6 @@ def prompt_password():
     type=click.Choice(["supply_chain", "store_manager"]),
 )
 def create_user(username, role):
-    """Create a new account without changing existing users."""
     username = username.strip()
 
     if not username or len(username) > 120:
@@ -112,7 +110,6 @@ def create_user(username, role):
 @auth_bp.cli.command("reset-password")
 @click.argument("username")
 def reset_password(username):
-    """Reset an existing user's password without changing their role."""
     user = User.query.filter_by(username=username.strip()).first()
 
     if user is None:

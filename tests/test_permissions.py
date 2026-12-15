@@ -16,6 +16,7 @@ MANAGEMENT_REQUESTS = [
     ("GET", "/current-stock"),
     ("GET", "/last-stock-update"),
     ("GET", "/stores"),
+    ("PUT", "/stores/1/total-capacity"),
 ]
 
 

@@ -1,10 +1,3 @@
-"""add planned transfer model
-
-Revision ID: daad63f48f98
-Revises: 78645a539ef7
-Create Date: 2026-08-25 15:56:25.702722
-
-"""
 import sqlalchemy as sa
 from alembic import op
 

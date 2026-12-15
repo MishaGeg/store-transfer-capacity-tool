@@ -32,7 +32,8 @@ HTTP 403 for a signed-in store manager.
 | GET | `/view-transfers` | View transfers from the last five days with source and destination names |
 | GET | `/capacities` | List shared capacities by location |
 | PUT | `/capacities/<store_id>/<brand>` | Set a capacity with `{"capacity": 125}`; `brand` is a group label |
-| POST | `/import-stock` | Upload an `.xlsx` file in form field `file` |
+| PUT | `/stores/<store_id>/total-capacity` | Set a store's total footwear capacity with `{"capacity": 9500}` |
+| POST | `/import-stock` | Upload an `.xlsx` file in form field `file`; replaces all stored stock (400 and no change if no row is accepted) |
 | GET | `/current-stock` | List stored stock quantities |
 | GET | `/last-stock-update` | Get the newest stock timestamp |
 

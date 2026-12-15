@@ -1,10 +1,3 @@
-"""Add users table
-
-Revision ID: 6ac5ca5c424c
-Revises: daad63f48f98
-Create Date: 2026-09-23 17:07:49.826827
-
-"""
 import sqlalchemy as sa
 from alembic import op
 

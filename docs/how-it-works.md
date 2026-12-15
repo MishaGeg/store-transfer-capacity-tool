@@ -68,7 +68,7 @@ Upload an `.xlsx` workbook on `/import-stock`. The importer reads the active wor
 | A (category), F (age group) | Includes adult footwear and slippers, and kids' footwear. Rows outside those combinations are filtered out before validation and do not appear in either result count. |
 | D (brand), E (location), G (quantity) | For rows within scope, a missing brand, unknown location, or missing or unconvertible quantity produces a skipped-row reason with its row number. |
 
-Accepted rows with the same location, brand, category, and age group are summed. The total replaces the matching stock quantity. Existing records omitted from the workbook keep their previous quantities.
+Accepted rows with the same location, brand, category, and age group are summed. Each import is a full snapshot: in one transaction, all existing stock is deleted and replaced by the workbook's totals, so a store, brand, or age group missing from the workbook ends up with no stock. A workbook with no accepted rows is rejected with 400 and leaves stock unchanged.
 
 ## Design decisions
 

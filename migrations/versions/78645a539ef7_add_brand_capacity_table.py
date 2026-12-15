@@ -1,10 +1,3 @@
-"""add brand_capacity table
-
-Revision ID: 78645a539ef7
-Revises: 077a7442c439
-Create Date: 2026-08-19 14:46:48.161744
-
-"""
 import sqlalchemy as sa
 from alembic import op
 

@@ -48,7 +48,6 @@ limiter.init_app(app)
 
 @login_manager.user_loader
 def load_user(user_id):
-    """Restore the user only while their password fingerprint still matches."""
     user = db.session.get(User, int(user_id))
     if user is None or session.get("password_fingerprint") != user.password_fingerprint():
         return None
@@ -97,7 +96,6 @@ def home():
 
 @app.get("/ready")
 def readiness():
-    """Check that the app can read users and reach rate-limit storage."""
     try:
         with db.engine.connect() as connection:
             connection.execute(text("SELECT 1 FROM users LIMIT 1"))

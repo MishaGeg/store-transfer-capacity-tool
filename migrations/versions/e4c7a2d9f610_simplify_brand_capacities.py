@@ -1,8 +1,3 @@
-"""simplify brand capacities
-
-Revision ID: e4c7a2d9f610
-Revises: b1e9f4c2a701
-"""
 import sqlalchemy as sa
 from alembic import op
 

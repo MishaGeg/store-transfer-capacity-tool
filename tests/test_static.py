@@ -16,7 +16,7 @@ def test_vendored_sheetjs_is_served(client):
 
 def test_sheetjs_integrity_hash_matches_the_file():
     template = Path("templates/transfers.html").read_text(encoding="utf-8")
-    match = re.search(re.escape(SHEETJS) + r"""[^>]*integrity="(sha384-[^"]+)\"""", template)
+    match = re.search(re.escape(SHEETJS) + r'[^>]*integrity="(sha384-[^"]+)"', template)
     assert match, "SheetJS script tag has no integrity hash"
 
     digest = hashlib.sha384(Path("static", SHEETJS).read_bytes()).digest()

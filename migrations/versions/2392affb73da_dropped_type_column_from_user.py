@@ -1,10 +1,3 @@
-"""dropped type column from User
-
-Revision ID: 2392affb73da
-Revises: 6ac5ca5c424c
-Create Date: 2026-09-24 15:37:14.460446
-
-"""
 import sqlalchemy as sa
 from alembic import op
 

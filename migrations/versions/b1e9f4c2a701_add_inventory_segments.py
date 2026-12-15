@@ -1,8 +1,3 @@
-"""add adult and kids inventory segments
-
-Revision ID: b1e9f4c2a701
-Revises: 2392affb73da
-"""
 import sqlalchemy as sa
 from alembic import op
 

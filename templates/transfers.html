@@ -660,6 +660,9 @@
         const STORE_ORDER_KEY =
             "transfers-store-order-v3";
 
+        const SELECTION_KEY =
+            "transfers-selection-v1";
+
 
 
 
@@ -934,6 +937,23 @@
         }
 
 
+        function loadSavedSelection() {
+            try {
+                const value = JSON.parse(localStorage.getItem(SELECTION_KEY));
+                if (!value || !BRANDS_BY_SEGMENT[value.segment]) {
+                    return null;
+                }
+                return {
+                    segment: value.segment,
+                    brand: BRANDS_BY_SEGMENT[value.segment].includes(value.brand) ? value.brand : ""
+                };
+            }
+            catch (_) {
+                return null;
+            }
+        }
+
+
         function saveStoreIds(stores, key = STORE_ORDER_KEY) {
 
             localStorage.setItem(
@@ -1142,10 +1162,24 @@
 
 
             const [selectedBrand, setSelectedBrand] =
-                useState("");
+                useState(() => loadSavedSelection()?.brand ?? "");
 
             const [selectedSegment, setSelectedSegment] =
-                useState("ADULTS");
+                useState(() => loadSavedSelection()?.segment ?? "ADULTS");
+
+            useEffect(() => {
+                if (!selectedBrand) {
+                    return;
+                }
+                try {
+                    localStorage.setItem(
+                        SELECTION_KEY,
+                        JSON.stringify({ segment: selectedSegment, brand: selectedBrand })
+                    );
+                }
+                catch (_) {
+                }
+            }, [selectedSegment, selectedBrand]);
 
             const currentOptionsResult =
                 optionsResult?.brand === selectedBrand && optionsResult.segment === selectedSegment
@@ -1670,12 +1704,12 @@
             }
 
 
-            function freeSpaceFor(storeId) {
+            function freeSpaceFor(storeId, field = "free_space") {
                 const destination = transferOptions.destinations.find(
                     store => Number(store.id) === Number(storeId)
                 );
-                return typeof destination?.free_space === "number"
-                    ? destination.free_space
+                return typeof destination?.[field] === "number"
+                    ? destination[field]
                     : null;
             }
 
@@ -3080,29 +3114,21 @@
                 store
             ) {
 
-                const value =
-                    freeSpaceFor(
-                        store.id
-                    );
-
-
-                let badge =
-                    "No capacity";
-
-                let badgeClass =
-                    "missing";
-
-
-                if (value !== null) {
-
-                    badge =
-                        `თავისუფალი ადგილი: ${value}`;
-
-                    badgeClass =
-                        value < 0
-                            ? "negative"
-                            : "";
-                }
+                const renderBadge = (label, value) => (
+                    <div>
+                        <span
+                            className={`capacity-value ${
+                                value === null
+                                    ? "missing"
+                                    : value < 0
+                                        ? "negative"
+                                        : ""
+                            }`}
+                        >
+                            {label}: {value === null ? "-" : value}
+                        </span>
+                    </div>
+                );
 
 
                 return (
@@ -3138,13 +3164,8 @@
                         </div>
 
 
-                        <span
-                            className={
-                                `capacity-value ${badgeClass}`
-                            }
-                        >
-                            {badge}
-                        </span>
+                        {renderBadge("ჯამური", freeSpaceFor(store.id, "total_free_space"))}
+                        {renderBadge("ბრენდი", freeSpaceFor(store.id))}
 
                     </th>
                 );

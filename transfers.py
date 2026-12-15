@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import login_required
-from sqlalchemy import tuple_
+from sqlalchemy import func, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
@@ -36,7 +36,6 @@ def store_data(store):
 @transfers_bp.route("/transfer-options")
 @supply_chain_required
 def transfer_options():
-    """Return grid stores and advisory free space for a catalog pair."""
     age_group = request.args.get("segment", "").upper()
     brand = request.args.get("brand", "").strip().upper()
     brand_group = get_brand_group(brand, age_group)
@@ -64,6 +63,19 @@ def transfer_options():
     for capacity in capacity_rows:
         capacities[capacity.store_id] = capacity
 
+    stock_by_store = dict(
+        db.session.query(StockSnapshot.store_id, func.sum(StockSnapshot.quantity))
+        .filter(StockSnapshot.category == "FOOTWEAR")
+        .group_by(StockSnapshot.store_id)
+        .all()
+    )
+    inbound_by_store = dict(
+        db.session.query(PlannedTransfer.to_store_id, func.sum(PlannedTransfer.quantity))
+        .filter(recent_transfer_filter())
+        .group_by(PlannedTransfer.to_store_id)
+        .all()
+    )
+
     stores = Store.query.order_by(Store.name).all()
     sources = []
     destinations = []
@@ -84,6 +96,7 @@ def transfer_options():
             else:
 
                 destination["free_space"] = None
+            destination["total_free_space"] = total_free_space(store, stock_by_store, inbound_by_store)
             destinations.append(destination)
 
     return jsonify({"sources": sources, "destinations": destinations})
@@ -95,11 +108,6 @@ def recent_transfer_filter():
 
 
 def available_space(capacity_row):
-    """Subtract group footwear stock and recent inbound plans from capacity.
-
-    Outbound plans do not reduce the recorded stock. Negative results indicate
-    a capacity shortfall and are returned as advisory values.
-    """
     pairs = get_brand_age_group_pairs(capacity_row.brand)
 
     incoming_transfers = PlannedTransfer.query.filter(
@@ -126,14 +134,17 @@ def available_space(capacity_row):
     return capacity_row.capacity - current_stock - recent_transfers
 
 
+def total_free_space(store, stock_by_store, inbound_by_store):
+    if store.total_capacity is None:
+        return None
+    current_stock = stock_by_store.get(store.id, 0)
+    recent_transfers = inbound_by_store.get(store.id, 0)
+    return store.total_capacity - current_stock - recent_transfers
+
+
 @transfers_bp.route("/transfers", methods=["POST"])
 @supply_chain_required
 def create_transfers():
-    """Validate rows individually and commit accepted rows together.
-
-    Return 201 for full success, 207 for partial success, or 400 if none pass
-    validation. Row errors use zero-based indexes into the submitted list.
-    """
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "JSON body must be an object"}), 400

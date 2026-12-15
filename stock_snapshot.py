@@ -43,6 +43,11 @@ def import_stock():
             return {"error": "Could not read workbook. Upload a valid .xlsx file."}, 400
         finally:
             sheet.parent.close()
+        if not totals:
+            return jsonify({
+                "error": "ფაილში ვალიდური სტრიქონი ვერ მოიძებნა. მარაგი არ შეცვლილა.",
+                "skipped": skipped,
+            }), 400
         try:
             write_stock_data(totals)
         except SQLAlchemyError:
@@ -67,10 +72,6 @@ def current_stock():
     return jsonify(result)
 
 def read_stock_data(file):
-    """Load the active XLSX sheet and a store-name-to-ID lookup.
-
-    Raise ValueError for a missing file or a filename without the .xlsx suffix.
-    """
     if not file or not file.filename.endswith(".xlsx"):
         raise ValueError("ფაილი უნდა იყოს .xlsx ფორმატში")
     workbook = load_workbook(file, data_only=True)
@@ -79,11 +80,6 @@ def read_stock_data(file):
     return(sheet, store_lookup)
        
 def validate_stock_data(sheet, store_lookup):
-    """Return accepted-row count, skipped-row reasons, and totals by stock key.
-
-    Unsupported categories and segments are silently excluded. Accepted rows
-    sharing (store_id, brand, category, segment) are summed without DB writes.
-    """
     processed = 0
     skipped = []
     totals = {}
@@ -111,7 +107,7 @@ def validate_stock_data(sheet, store_lookup):
         if store_id is None:
             skipped.append({"row": row_num, "reason": f"არასწორი მაღაზია: {st_name}"})
             continue
-        if not brand:
+        if brand in {"", "-", "NO BRAND"}:
             skipped.append({"row": row_num, "reason": "ცარიელი ბრენდის დასახელება"})
             continue     
         try:
@@ -124,34 +120,20 @@ def validate_stock_data(sheet, store_lookup):
     return(processed, skipped, totals)
 
 def write_stock_data(totals):
-    """Upsert imported totals in one commit; absent stock keys are left unchanged."""
+    imported_at = datetime.now()
     try:
-        for k, v in totals.items():
-            store_id = k[0]
-            brand = k[1]
-            category = k[2]
-            segment = k[3]
-            quantity = v
-            update_stock_data(store_id, brand, category, segment, quantity)
+        StockSnapshot.query.delete()
+        for (store_id, brand, category, segment), quantity in totals.items():
+            db.session.add(StockSnapshot(
+                store_id=store_id,
+                brand=brand,
+                category=category,
+                segment=segment,
+                quantity=quantity,
+                snapshot_date=imported_at,
+            ))
         db.session.commit()
     except SQLAlchemyError:
         current_app.logger.exception("Could not save stock")
         db.session.rollback()
         raise
-
-
-def update_stock_data(store_id, brand, category, segment, quantity):
-    """Replace one stock quantity and refresh its timestamp without committing."""
-    stock_snapshot = StockSnapshot.query.filter_by(store_id=store_id, brand=brand, category=category, segment=segment).first()
-    if stock_snapshot:
-        stock_snapshot.quantity = quantity
-        stock_snapshot.snapshot_date = datetime.now()
-    else:
-        new_stock_snapshot = StockSnapshot(
-            store_id=store_id, brand=brand, 
-            category=category, 
-            segment=segment,
-            quantity=quantity, 
-            snapshot_date=datetime.now()
-        )
-        db.session.add(new_stock_snapshot)

@@ -438,6 +438,15 @@
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
         let capacitiesData = {};
         let currentEdit = null;
+        const GROUP_LABELS = {
+            BATABAMBINO: 'ბატა-ბამბინო',
+            ECCOGEOXSTUDIO: 'სტუდიო-ეკკო-ჯეოქსი',
+            SCARPIERA: 'სკარპიერა'
+        };
+
+        function groupLabel(group) {
+            return GROUP_LABELS[group] ?? group;
+        }
 
         async function apiFetch(url, options = {}) {
             const response = await fetch(url, {
@@ -527,33 +536,11 @@
                 header.appendChild(createDisplayElement('div', 'store-name', storeData.store_name));
                 const brandsList = createDisplayElement('div', 'brands-list');
 
+                brandsList.appendChild(createCapacityRow(
+                    storeData, 'ჯამური', 'ყველა ბრენდი', storeData.total_capacity, true
+                ));
                 for (const [brand, capacity] of Object.entries(storeData.capacities)) {
-                    const row = createDisplayElement('div', 'brand-row');
-                    const info = createDisplayElement('div', 'brand-info');
-                    info.append(
-                        createDisplayElement('div', 'brand-label', 'ბრენდი'),
-                        createDisplayElement('div', 'brand-name', brand)
-                    );
-
-                    const button = createDisplayElement('button', 'row-edit-btn edit-btn', 'შეცვლა');
-                    button.type = 'button';
-                    button.dataset.storeId = storeData.store_id;
-                    button.dataset.store = storeData.store_name;
-                    button.dataset.brand = brand;
-                    button.dataset.capacity = capacity === null ? '' : capacity;
-                    button.addEventListener('click', () => {
-                        openEditModal(
-                            button.dataset.storeId, button.dataset.store,
-                            button.dataset.brand, button.dataset.capacity
-                        );
-                    });
-
-                    row.append(
-                        info,
-                        createDisplayElement('div', 'capacity-value', capacity === null || capacity === 0 ? '-' : capacity),
-                        button
-                    );
-                    brandsList.appendChild(row);
+                    brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', brand, capacity, false));
                 }
 
                 card.append(header, brandsList);
@@ -561,11 +548,36 @@
             }
         }
 
+        function createCapacityRow(storeData, label, name, capacity, isTotal) {
+            const row = createDisplayElement('div', 'brand-row');
+            const info = createDisplayElement('div', 'brand-info');
+            info.append(
+                createDisplayElement('div', 'brand-label', label),
+                createDisplayElement('div', 'brand-name', isTotal ? name : groupLabel(name))
+            );
+
+            const button = createDisplayElement('button', 'row-edit-btn edit-btn', 'შეცვლა');
+            button.type = 'button';
+            button.addEventListener('click', () => {
+                openEditModal(
+                    storeData.store_id, storeData.store_name, isTotal ? null : name,
+                    capacity === null ? '' : capacity
+                );
+            });
+
+            row.append(
+                info,
+                createDisplayElement('div', 'capacity-value', capacity === null || capacity === 0 ? '-' : capacity),
+                button
+            );
+            return row;
+        }
+
         function openEditModal(storeId, storeName, brand, capacity) {
             currentEdit = { storeId, storeName, brand, capacity };
 
             document.getElementById('storeNameField').value = storeName;
-            document.getElementById('brandField').value = brand;
+            document.getElementById('brandField').value = brand === null ? 'ჯამური' : groupLabel(brand);
             document.getElementById('capacityField').value = capacity;
             document.getElementById('errorMsg').textContent = '';
 
@@ -603,7 +615,9 @@
 
             try {
                 await apiFetch(
-                    `/capacities/${storeId}/${encodeURIComponent(brand)}`,
+                    brand === null
+                        ? `/stores/${storeId}/total-capacity`
+                        : `/capacities/${storeId}/${encodeURIComponent(brand)}`,
                     {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },

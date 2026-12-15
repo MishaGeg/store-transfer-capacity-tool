@@ -9,7 +9,6 @@ capacities_bp = Blueprint("capacities", __name__)
 
 
 def capacity_list():
-    """Include every store and catalog group; None means capacity is not set."""
     values = {}
     for row in BrandCapacity.query.all():
         values[(row.store_id, row.brand)] = row.capacity
@@ -27,11 +26,27 @@ def capacity_list():
             {
                 "store_id": store.id,
                 "store_name": store.name,
+                "total_capacity": store.total_capacity,
                 "capacities": capacities,
             }
         )
 
     return result
+
+
+def read_capacity(data):
+    if not isinstance(data, dict):
+        return None, ({"error": "JSON body must be an object"}, 400)
+
+    capacity = data.get("capacity")
+
+    if not isinstance(capacity, int) or isinstance(capacity, bool):
+        return None, ({"error": "capacity must be an integer"}, 400)
+    if capacity < 0:
+        return None, ({"error": "capacity cannot be negative"}, 400)
+    if capacity > 2_147_483_647:
+        return None, ({"error": "capacity cannot exceed 2147483647"}, 400)
+    return capacity, None
 
 
 @capacities_bp.route("/edit-capacities")
@@ -56,21 +71,11 @@ def update_capacities(store_id, brand):
     ):
         return jsonify({"error": "wrong store/brand name"}), 404
 
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return {"error": "JSON body must be an object"}, 400
+    new_capacity, error = read_capacity(request.get_json(silent=True))
+    if error:
+        return error
 
-    new_capacity = data.get("capacity")
-
-    if not isinstance(new_capacity, int) or isinstance(new_capacity, bool):
-        return {"error": "capacity must be an integer"}, 400
-
-    if new_capacity < 0:
-        return {"error": "capacity cannot be negative"}, 400
-    if new_capacity > 2_147_483_647:
-        return {"error": "capacity cannot exceed 2147483647"}, 400
-
-    row = BrandCapacity.query.filter_by(store_id=store_id, brand=brand).first()
+    row =BrandCapacity.query.filter_by(store_id=store_id, brand=brand).first()
     if row:
         row.capacity = new_capacity
     else:

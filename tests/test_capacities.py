@@ -78,6 +78,8 @@ def test_capacity_list_includes_every_store_pool_and_preserves_zero(logged_in_cl
     alpha = add_store("Alpha")
     beta = add_store("Beta")
     add_capacity(alpha, "ECCOGEOXSTUDIO", 0)
+    alpha.total_capacity = 500
+    db.session.commit()
 
     response = logged_in_client.get("/capacities")
 
@@ -86,6 +88,7 @@ def test_capacity_list_includes_every_store_pool_and_preserves_zero(logged_in_cl
         {
             "store_id": alpha.id,
             "store_name": "Alpha",
+            "total_capacity": 500,
             "capacities": {
                 "BATABAMBINO": None,
                 "ECCOGEOXSTUDIO": 0,
@@ -95,6 +98,7 @@ def test_capacity_list_includes_every_store_pool_and_preserves_zero(logged_in_cl
         {
             "store_id": beta.id,
             "store_name": "Beta",
+            "total_capacity": None,
             "capacities": {
                 "BATABAMBINO": None,
                 "ECCOGEOXSTUDIO": None,
@@ -118,6 +122,65 @@ def test_capacity_update_creates_updates_and_rejects_invalid_input(logged_in_cli
     assert logged_in_client.put(url, json={"capacity": "many"}).status_code == 400
     assert logged_in_client.put(f"/capacities/{store.id}/GEOX", json={"capacity": 1}).status_code == 404
     assert logged_in_client.put("/capacities/999/ECCOGEOXSTUDIO", json={"capacity": 1}).status_code == 404
+
+
+def test_total_capacity_update_saves_overwrites_and_rejects_invalid_input(logged_in_client):
+    store = add_store("City Store")
+    url = f"/stores/{store.id}/total-capacity"
+
+    assert logged_in_client.put(url, json={"capacity": 900}).get_json() == {
+        "store_id": store.id,
+        "total_capacity": 900,
+    }
+    assert logged_in_client.put(url, json={"capacity": 0}).get_json()["total_capacity"] == 0
+    assert db.session.get(Store, store.id).total_capacity == 0
+    assert logged_in_client.put(url, json={"capacity": -1}).status_code == 400
+    assert logged_in_client.put(url, json={"capacity": True}).status_code == 400
+    assert logged_in_client.put(url, json={"capacity": 2_147_483_648}).status_code == 400
+    assert logged_in_client.put(url, json=[900]).status_code == 400
+    assert logged_in_client.put("/stores/999/total-capacity", json={"capacity": 1}).status_code == 404
+    assert logged_in_client.put("/stores/0/total-capacity", json={"capacity": 1}).status_code == 404
+
+
+def test_transfer_options_calculate_total_free_space_across_all_brands(logged_in_client):
+    source = add_store("Source")
+    destination_store = add_store("Destination")
+    other_store = add_store("Other")
+    destination_store.total_capacity = 1000
+    db.session.commit()
+    add_capacity(destination_store, "ECCOGEOXSTUDIO", 300)
+    add_stock(destination_store, "ECCO", 100)
+    add_stock(destination_store, "BATA", 200)
+    add_stock(destination_store, "ECCO", 50, segment="KIDS")
+    add_stock(destination_store, "UNKNOWN", 25)
+    add_stock(destination_store, "BAMB", 400, segment="KIDS", category="SLIPPERS")
+    add_stock(other_store, "ECCO", 999)
+    add_transfer(source, destination_store, "SCARPIERA", 30)
+    add_transfer(source, destination_store, "GEOX", 20, segment="KIDS")
+    add_transfer(source, destination_store, "ECCO", 500, days_old=6)
+    add_transfer(destination_store, source, "ECCO", 70)
+
+    payload = logged_in_client.get("/transfer-options?brand=ECCO&segment=ADULTS").get_json()
+
+    assert destination(payload, destination_store.id)["total_free_space"] == 575
+    assert destination(payload, destination_store.id)["free_space"] == 200
+
+
+def test_transfer_options_total_free_space_is_none_when_unset_and_can_be_negative(logged_in_client):
+    unset = add_store("Unset total")
+    overfull = add_store("Overfull total")
+    warehouse = add_store("Warehouse", "warehouse")
+    add_capacity(unset, "ECCOGEOXSTUDIO", 100)
+    add_capacity(overfull, "ECCOGEOXSTUDIO", 100)
+    overfull.total_capacity = 10
+    db.session.commit()
+    add_stock(overfull, "BATA", 11)
+
+    payload = logged_in_client.get("/transfer-options?brand=ECCO&segment=ADULTS").get_json()
+
+    assert destination(payload, unset.id)["total_free_space"] is None
+    assert destination(payload, overfull.id)["total_free_space"] == -1
+    assert destination(payload, warehouse.id)["total_free_space"] is None
 
 
 def test_transfer_options_calculate_free_space_for_selected_pool(logged_in_client):

@@ -1,10 +1,3 @@
-"""add stock_snapshots table
-
-Revision ID: 077a7442c439
-Revises: 33ab86f08e60
-Create Date: 2026-08-13 14:42:41.645839
-
-"""
 import sqlalchemy as sa
 from alembic import op
 

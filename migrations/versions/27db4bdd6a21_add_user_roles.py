@@ -1,11 +1,3 @@
-"""Add user roles
-
-Revision ID: 27db4bdd6a21
-Revises: e4c7a2d9f610
-Create Date: 2026-11-14 09:13:39.385003
-
-"""
-
 import sqlalchemy as sa
 from alembic import op
 

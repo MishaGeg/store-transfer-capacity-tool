@@ -1,10 +1,3 @@
-"""create stores table
-
-Revision ID: 33ab86f08e60
-Revises: 
-Create Date: 2026-08-12 15:24:04.260475
-
-"""
 import sqlalchemy as sa
 from alembic import op
 

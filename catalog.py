@@ -14,11 +14,9 @@ BRAND_AGE_GROUP = {
 AGE_GROUPS = ("ADULTS", "KIDS")
 
 def get_brand_group(brand, age_group):
-    """Return the capacity group for an exact catalog pair, or None if unknown."""
     return BRAND_AGE_GROUP.get((brand, age_group))
 
 def get_brand_age_group_pairs(brand_group):
-    """Return all (brand, age group) pairs sharing this group's capacity."""
     result = []
     for brand_age_pair, group_name in BRAND_AGE_GROUP.items():
         if group_name == brand_group:

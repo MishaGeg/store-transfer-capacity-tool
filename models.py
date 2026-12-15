@@ -41,10 +41,12 @@ class Store(db.Model):
     type = db.Column(db.String(20), nullable=False)
 
     location_code = db.Column(db.String(20), nullable=True)
+    total_capacity = db.Column(db.Integer, nullable=True)
 
     __table_args__ = (
         db.CheckConstraint("type IN ('store', 'warehouse')", name="check_store_type"),
         db.UniqueConstraint("location_code", name="uq_stores_location_code"),
+        db.CheckConstraint("total_capacity >= 0", name="ck_stores_total_capacity_non_negative"),
     )
 
 
@@ -75,11 +77,6 @@ class StockSnapshot(db.Model):
 
 
 class BrandCapacity(db.Model):
-    """Store one shared capacity per location and catalog group.
-
-    The brand column holds a group label, unlike stock and transfer brands.
-    """
-
     __tablename__ = "capacities"
 
     id = db.Column(db.Integer, primary_key=True)

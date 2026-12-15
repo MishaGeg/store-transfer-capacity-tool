@@ -5,7 +5,6 @@ import pytest
 from openpyxl import Workbook
 from sqlalchemy.exc import SQLAlchemyError
 
-import stock_snapshot
 from models import PlannedTransfer, StockSnapshot, Store, db
 
 
@@ -86,8 +85,8 @@ def stock_upload(store_name):
     return {"file": (upload, "stock.xlsx")}
 
 
-@pytest.mark.parametrize("failure_stage", ["commit", "upsert"])
-def test_failed_stock_import_rolls_back_updates_and_inserts(
+@pytest.mark.parametrize("failure_stage", ["commit", "insert"])
+def test_failed_stock_import_rolls_back_delete_and_inserts(
     logged_in_client, stores, monkeypatch, failure_stage, caplog,
 ):
     source, _ = stores
@@ -98,21 +97,21 @@ def test_failed_stock_import_rolls_back_updates_and_inserts(
         segment="ADULTS", quantity=10, snapshot_date=original_date,
     ))
     db.session.commit()
-    original_update = stock_snapshot.update_stock_data
-    updates = []
+    original_add = db.session.add
+    inserted = []
 
-    def fail_upsert(*args):
-        original_update(*args)
+    def fail_insert(row):
+        original_add(row)
         db.session.flush()
-        updates.append(args)
-        if len(updates) == 2:
+        inserted.append(row)
+        if len(inserted) == 2:
             raise SQLAlchemyError("private database details")
 
     with monkeypatch.context() as patch:
         if failure_stage == "commit":
             patch.setattr(db.session, "commit", fail_commit)
         else:
-            patch.setattr(stock_snapshot, "update_stock_data", fail_upsert)
+            patch.setattr(db.session, "add", fail_insert)
         response = logged_in_client.post("/import-stock", data=stock_upload(store_name))
 
     assert response.status_code == 500
