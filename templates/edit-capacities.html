@@ -187,7 +187,11 @@
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
             gap: .75rem;
-            align-items: start;
+            align-items: stretch;
+        }
+
+        .stores-grid > :not(.store-card) {
+            grid-column: 1 / -1;
         }
 
         .store-card {
