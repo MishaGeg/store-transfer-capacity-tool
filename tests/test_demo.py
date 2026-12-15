@@ -45,7 +45,7 @@ def test_sample_workbook_supports_the_readme_demo(logged_in_client):
     source = stores[source_name]
     destination = stores[destination_name]
     response = logged_in_client.put(
-        f"/capacities/{destination.id}/ECCOGEOXSTUDIO", json={"capacity": 100}
+        f"/capacities/{destination.id}/ECCO/ADULTS", json={"capacity": 100}
     )
     assert response.status_code == 200
 

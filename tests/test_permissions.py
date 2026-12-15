@@ -10,7 +10,7 @@ MANAGEMENT_REQUESTS = [
     ("DELETE", "/transfers/1"),
     ("GET", "/edit-capacities"),
     ("GET", "/capacities"),
-    ("PUT", "/capacities/1/ECCOGEOXSTUDIO"),
+    ("PUT", "/capacities/1/ECCO/ADULTS"),
     ("GET", "/import-stock"),
     ("POST", "/import-stock"),
     ("GET", "/current-stock"),

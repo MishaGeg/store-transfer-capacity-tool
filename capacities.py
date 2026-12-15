@@ -1,8 +1,8 @@
 from flask import Blueprint, current_app, jsonify, render_template, request
 from sqlalchemy.exc import SQLAlchemyError
 
-from catalog import get_brand_group_names
-from models import BrandCapacity, Store, db
+from catalog import BRAND_SEGMENTS, is_valid_pair
+from models import BrandCapacity, StockSnapshot, Store, db
 from permissions import supply_chain_required
 
 capacities_bp = Blueprint("capacities", __name__)
@@ -11,16 +11,30 @@ capacities_bp = Blueprint("capacities", __name__)
 def capacity_list():
     values = {}
     for row in BrandCapacity.query.all():
-        values[(row.store_id, row.brand)] = row.capacity
+        values[(row.store_id, row.brand, row.segment)] = row.capacity
 
-    brand_groups = get_brand_group_names()
-    stores = Store.query.order_by(Store.name).all()
+    stocked_pairs = {
+        tuple(row)
+        for row in db.session.query(StockSnapshot.store_id, StockSnapshot.brand, StockSnapshot.segment)
+        .filter(StockSnapshot.category == "FOOTWEAR", StockSnapshot.quantity > 0)
+        .all()
+    }
+
+    stores = Store.query.filter(Store.type == "store").order_by(Store.name).all()
     result = []
 
     for store in stores:
-        capacities = {}
-        for brand_group in brand_groups:
-            capacities[brand_group] = values.get((store.id, brand_group))
+        capacities = []
+        for brand, segment in BRAND_SEGMENTS:
+            if (store.id, brand, segment) not in stocked_pairs:
+                continue
+            capacities.append(
+                {
+                    "brand": brand,
+                    "segment": segment,
+                    "capacity": values.get((store.id, brand, segment)),
+                }
+            )
 
         result.append(
             {
@@ -61,25 +75,25 @@ def show_capacities():
     return jsonify(capacity_list())
 
 
-@capacities_bp.route("/capacities/<int:store_id>/<brand>", methods=["PUT"])
+@capacities_bp.route("/capacities/<int:store_id>/<brand>/<segment>", methods=["PUT"])
 @supply_chain_required
-def update_capacities(store_id, brand):
+def update_capacities(store_id, brand, segment):
     if (
         not 1 <= store_id <= 2_147_483_647
-        or brand not in get_brand_group_names()
+        or not is_valid_pair(brand, segment)
         or db.session.get(Store, store_id) is None
     ):
-        return jsonify({"error": "wrong store/brand name"}), 404
+        return jsonify({"error": "wrong store/brand/segment"}), 404
 
     new_capacity, error = read_capacity(request.get_json(silent=True))
     if error:
         return error
 
-    row =BrandCapacity.query.filter_by(store_id=store_id, brand=brand).first()
+    row = BrandCapacity.query.filter_by(store_id=store_id, brand=brand, segment=segment).first()
     if row:
         row.capacity = new_capacity
     else:
-        row = BrandCapacity(store_id=store_id, brand=brand, capacity=new_capacity)
+        row = BrandCapacity(store_id=store_id, brand=brand, segment=segment, capacity=new_capacity)
         db.session.add(row)
     try:
         db.session.commit()
@@ -87,4 +101,4 @@ def update_capacities(store_id, brand):
         current_app.logger.exception("Could not save capacity")
         db.session.rollback()
         return {"error": "Could not save capacity. Please try again."}, 500
-    return jsonify({"brand": row.brand, "capacity": row.capacity})
+    return jsonify({"brand": row.brand, "segment": row.segment, "capacity": row.capacity})

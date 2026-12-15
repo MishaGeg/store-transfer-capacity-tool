@@ -61,7 +61,8 @@
         }
 
         button,
-        input {
+        input,
+        select {
             font: inherit;
         }
 
@@ -94,6 +95,43 @@
 
         .header-section {
             margin-bottom: 1.25rem;
+        }
+
+        .filters {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: .5rem;
+            margin-top: .9rem;
+            padding: .8rem .9rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            box-shadow: var(--shadow-card);
+        }
+
+        .filter-label {
+            color: var(--text-muted);
+            font-size: .66rem;
+            font-weight: 700;
+            letter-spacing: .075em;
+            text-transform: uppercase;
+        }
+
+        .filter-select {
+            width: auto;
+            padding: .42rem .6rem;
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-sm);
+            background: var(--off-white);
+            color: var(--text);
+            font-size: 12px;
+        }
+
+        .filter-select:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px rgba(200, 16, 46, .10);
         }
 
         h2 {
@@ -391,6 +429,18 @@
 
         <div class="header-section">
             <h2>მაღაზიების ტევადობები</h2>
+            <div class="filters">
+                <label class="filter-label" for="brandFilter">ბრენდი</label>
+                <select class="filter-select" id="brandFilter">
+                    <option value="">ყველა</option>
+                </select>
+                <label class="filter-label" for="segmentFilter">სქესი</label>
+                <select class="filter-select" id="segmentFilter">
+                    <option value="">ყველა</option>
+                    <option value="ADULTS">Adults</option>
+                    <option value="KIDS">Kids</option>
+                </select>
+            </div>
         </div>
 
         <div id="loadError" role="alert" hidden>
@@ -436,16 +486,15 @@
 
     <script>
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
-        let capacitiesData = {};
+        let capacitiesData = [];
         let currentEdit = null;
-        const GROUP_LABELS = {
-            BATABAMBINO: 'ბატა-ბამბინო',
-            ECCOGEOXSTUDIO: 'სტუდიო-ეკკო-ჯეოქსი',
-            SCARPIERA: 'სკარპიერა'
+        const SEGMENT_LABELS = {
+            ADULTS: 'Adults',
+            KIDS: 'Kids'
         };
 
-        function groupLabel(group) {
-            return GROUP_LABELS[group] ?? group;
+        function pairLabel(brand, segment) {
+            return `${brand} / ${SEGMENT_LABELS[segment] ?? segment}`;
         }
 
         async function apiFetch(url, options = {}) {
@@ -499,8 +548,9 @@
             retryBtn.disabled = true;
             try {
                 const data = await fetchCapacities();
-                renderStores(data);
                 capacitiesData = data;
+                updateFilterOptions();
+                renderStores(data);
                 document.getElementById('loadError').hidden = true;
             } catch (err) {
                 document.querySelector('#storesContainer .loading')?.remove();
@@ -519,6 +569,62 @@
             return element;
         }
 
+        function selectedFilters() {
+            return {
+                segment: document.getElementById('segmentFilter').value,
+                brand: document.getElementById('brandFilter').value
+            };
+        }
+
+        function matchesFilters(pair, filters) {
+            return (!filters.segment || pair.segment === filters.segment)
+                && (!filters.brand || pair.brand === filters.brand);
+        }
+
+        function createOption(value, text) {
+            const option = createDisplayElement('option', '', text);
+            option.value = value;
+            return option;
+        }
+
+        function updateFilterOptions() {
+            const brandFilter = document.getElementById('brandFilter');
+            const segmentFilter = document.getElementById('segmentFilter');
+            const { segment, brand } = selectedFilters();
+            const brands = new Set();
+            for (const storeData of capacitiesData) {
+                for (const pair of storeData.capacities) {
+                    brands.add(pair.brand);
+                }
+            }
+
+            brandFilter.replaceChildren(
+                createOption('', 'ყველა'),
+                ...[...brands].sort().map(name => createOption(name, name))
+            );
+            brandFilter.value = brands.has(brand) ? brand : '';
+
+            const segments = new Set();
+            for (const storeData of capacitiesData) {
+                for (const pair of storeData.capacities) {
+                    if (!brandFilter.value || pair.brand === brandFilter.value) {
+                        segments.add(pair.segment);
+                    }
+                }
+            }
+            const segmentList = Object.keys(SEGMENT_LABELS).filter(name => segments.has(name));
+            const segmentOptions = segmentList.map(name => createOption(name, SEGMENT_LABELS[name]));
+            if (segmentList.length !== 1) {
+                segmentOptions.unshift(createOption('', 'ყველა'));
+            }
+            segmentFilter.replaceChildren(...segmentOptions);
+            if (segmentList.includes(segment)) {
+                segmentFilter.value = segment;
+            } else {
+                segmentFilter.value = segmentList.length === 1 ? segmentList[0] : '';
+            }
+        }
+
         function renderStores(data) {
             const container = document.getElementById('storesContainer');
             container.replaceChildren();
@@ -530,37 +636,52 @@
                 return;
             }
 
+            const filters = selectedFilters();
+            const filtering = Boolean(filters.segment || filters.brand);
+            let shown = 0;
+
             for (const storeData of data) {
+                const pairs = storeData.capacities.filter(pair => matchesFilters(pair, filters));
+                if (filtering && pairs.length === 0) {
+                    continue;
+                }
+                shown += 1;
                 const card = createDisplayElement('div', 'store-card');
                 const header = createDisplayElement('div', 'store-header');
                 header.appendChild(createDisplayElement('div', 'store-name', storeData.store_name));
                 const brandsList = createDisplayElement('div', 'brands-list');
 
                 brandsList.appendChild(createCapacityRow(
-                    storeData, 'ჯამური', 'ყველა ბრენდი', storeData.total_capacity, true
+                    storeData, 'ჯამური', null, storeData.total_capacity
                 ));
-                for (const [brand, capacity] of Object.entries(storeData.capacities)) {
-                    brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', brand, capacity, false));
+                for (const pair of pairs) {
+                    brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', pair, pair.capacity));
                 }
 
                 card.append(header, brandsList);
                 container.appendChild(card);
             }
+
+            if (shown === 0) {
+                container.appendChild(createDisplayElement(
+                    'div', 'empty-state', 'ამ ფილტრით მაღაზია ვერ მოიძებნა.'
+                ));
+            }
         }
 
-        function createCapacityRow(storeData, label, name, capacity, isTotal) {
+        function createCapacityRow(storeData, label, pair, capacity) {
             const row = createDisplayElement('div', 'brand-row');
             const info = createDisplayElement('div', 'brand-info');
             info.append(
                 createDisplayElement('div', 'brand-label', label),
-                createDisplayElement('div', 'brand-name', isTotal ? name : groupLabel(name))
+                createDisplayElement('div', 'brand-name', pair === null ? 'ყველა ბრენდი' : pairLabel(pair.brand, pair.segment))
             );
 
             const button = createDisplayElement('button', 'row-edit-btn edit-btn', 'შეცვლა');
             button.type = 'button';
             button.addEventListener('click', () => {
                 openEditModal(
-                    storeData.store_id, storeData.store_name, isTotal ? null : name,
+                    storeData.store_id, storeData.store_name, pair,
                     capacity === null ? '' : capacity
                 );
             });
@@ -573,11 +694,11 @@
             return row;
         }
 
-        function openEditModal(storeId, storeName, brand, capacity) {
-            currentEdit = { storeId, storeName, brand, capacity };
+        function openEditModal(storeId, storeName, pair, capacity) {
+            currentEdit = { storeId, storeName, pair, capacity };
 
             document.getElementById('storeNameField').value = storeName;
-            document.getElementById('brandField').value = brand === null ? 'ჯამური' : groupLabel(brand);
+            document.getElementById('brandField').value = pair === null ? 'ჯამური' : pairLabel(pair.brand, pair.segment);
             document.getElementById('capacityField').value = capacity;
             document.getElementById('errorMsg').textContent = '';
 
@@ -606,7 +727,7 @@
 
             errorMsg.textContent = '';
 
-            const { storeId, brand } = currentEdit;
+            const { storeId, pair } = currentEdit;
 
             if (!storeId) {
                 errorMsg.textContent = 'Store ID not found.';
@@ -615,9 +736,9 @@
 
             try {
                 await apiFetch(
-                    brand === null
+                    pair === null
                         ? `/stores/${storeId}/total-capacity`
-                        : `/capacities/${storeId}/${encodeURIComponent(brand)}`,
+                        : `/capacities/${storeId}/${encodeURIComponent(pair.brand)}/${encodeURIComponent(pair.segment)}`,
                     {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -637,6 +758,11 @@
         document.getElementById('cancelBtn').addEventListener('click', closeModal);
         document.getElementById('saveBtn').addEventListener('click', saveCapacity);
         document.getElementById('retryBtn').addEventListener('click', () => loadCapacities());
+        document.getElementById('brandFilter').addEventListener('change', () => {
+            updateFilterOptions();
+            renderStores(capacitiesData);
+        });
+        document.getElementById('segmentFilter').addEventListener('change', () => renderStores(capacitiesData));
         document.getElementById('capacityField').addEventListener('input', () => {
             document.getElementById('errorMsg').textContent = '';
         });

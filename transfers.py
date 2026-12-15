@@ -2,20 +2,17 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import login_required
-from sqlalchemy import func, tuple_
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
-from catalog import (
-    AGE_GROUPS,
-    get_brand_age_group_pairs,
-    get_brand_group,
-    get_brands_by_age_group,
-)
+from catalog import AGE_GROUPS, get_brands_by_age_group, is_valid_pair
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
 from permissions import supply_chain_required
 
 transfers_bp = Blueprint("transfers", __name__)
+
+SOURCE_ONLY_LOCATION_CODES = {"WH-GAMARJ"}
 
 
 @transfers_bp.route("/transfers-page")
@@ -38,8 +35,7 @@ def store_data(store):
 def transfer_options():
     age_group = request.args.get("segment", "").upper()
     brand = request.args.get("brand", "").strip().upper()
-    brand_group = get_brand_group(brand, age_group)
-    if age_group not in AGE_GROUPS or brand_group is None:
+    if not is_valid_pair(brand, age_group):
         return jsonify({"error": "valid brand and segment are required"}), 400
 
     stock_rows = (
@@ -58,7 +54,7 @@ def transfer_options():
     for row in stock_rows:
         source_ids.add(row.store_id)
 
-    capacity_rows = BrandCapacity.query.filter_by(brand=brand_group).all()
+    capacity_rows = BrandCapacity.query.filter_by(brand=brand, segment=age_group).all()
     capacities = {}
     for capacity in capacity_rows:
         capacities[capacity.store_id] = capacity
@@ -87,6 +83,9 @@ def transfer_options():
         if store.id in source_ids or is_warehouse:
             sources.append(store_data(store))
 
+        if store.location_code in SOURCE_ONLY_LOCATION_CODES:
+            continue
+
         capacity = capacities.get(store.id)
 
         if is_warehouse or (capacity is not None and capacity.capacity > 0):
@@ -108,13 +107,11 @@ def recent_transfer_filter():
 
 
 def available_space(capacity_row):
-    pairs = get_brand_age_group_pairs(capacity_row.brand)
-
     incoming_transfers = PlannedTransfer.query.filter(
         recent_transfer_filter(),
         PlannedTransfer.to_store_id == capacity_row.store_id,
-
-        tuple_(PlannedTransfer.brand, PlannedTransfer.segment).in_(pairs),
+        PlannedTransfer.brand == capacity_row.brand,
+        PlannedTransfer.segment == capacity_row.segment,
     ).all()
 
     recent_transfers = 0
@@ -124,7 +121,8 @@ def available_space(capacity_row):
     stock_rows = StockSnapshot.query.filter(
         StockSnapshot.store_id == capacity_row.store_id,
         StockSnapshot.category == "FOOTWEAR",
-        tuple_(StockSnapshot.brand, StockSnapshot.segment).in_(pairs),
+        StockSnapshot.brand == capacity_row.brand,
+        StockSnapshot.segment == capacity_row.segment,
     ).all()
 
     current_stock = 0
@@ -175,7 +173,7 @@ def create_transfers():
         if not isinstance(t["brand"], str):
             errors.append({"index": row_num, "error": "brand must be a string"})
             continue
-        if get_brand_group(t["brand"], t["segment"]) is None:
+        if not is_valid_pair(t["brand"], t["segment"]):
             errors.append(
                 {"index": row_num, "error": "invalid brand/segment combination"}
             )

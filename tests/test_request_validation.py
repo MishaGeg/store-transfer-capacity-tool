@@ -82,7 +82,7 @@ def test_largest_database_quantity_is_accepted(transfer_request):
 @pytest.mark.parametrize("store_id", [0, 2_147_483_648, 10**100])
 def test_out_of_range_path_ids_return_not_found(logged_in_client, store_id):
     capacity = logged_in_client.put(
-        f"/capacities/{store_id}/ECCOGEOXSTUDIO", json={"capacity": 1},
+        f"/capacities/{store_id}/ECCO/ADULTS", json={"capacity": 1},
     )
     deletion = logged_in_client.delete(f"/transfers/{store_id}")
     assert capacity.status_code == 404
@@ -94,7 +94,7 @@ def test_capacity_database_range_is_checked(logged_in_client):
     store = Store(name="Integer range store", type="store")
     db.session.add(store)
     db.session.commit()
-    url = f"/capacities/{store.id}/ECCOGEOXSTUDIO"
+    url = f"/capacities/{store.id}/ECCO/ADULTS"
     assert logged_in_client.put(url, json={"capacity": 2_147_483_647}).status_code == 200
     response = logged_in_client.put(url, json={"capacity": 2_147_483_648})
     assert response.status_code == 400

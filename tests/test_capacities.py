@@ -2,12 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from catalog import (
-    get_brand_age_group_pairs,
-    get_brand_group,
-    get_brand_group_names,
-    get_brands_by_age_group,
-)
+from catalog import get_brands_by_age_group, is_valid_pair
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
 
 
@@ -18,8 +13,8 @@ def add_store(name, store_type="store"):
     return store
 
 
-def add_capacity(store, brand, capacity):
-    row = BrandCapacity(store_id=store.id, brand=brand, capacity=capacity)
+def add_capacity(store, brand, capacity, segment="ADULTS"):
+    row = BrandCapacity(store_id=store.id, brand=brand, segment=segment, capacity=capacity)
     db.session.add(row)
     db.session.commit()
     return row
@@ -57,27 +52,35 @@ def destination(payload, store_id):
     return next(store for store in payload["destinations"] if store["id"] == store_id)
 
 
-def test_catalog_rules_describe_age_groups_and_shared_brand_groups():
-    assert get_brand_group("ECCO", "ADULTS") == "ECCOGEOXSTUDIO"
-    assert get_brand_group("ECCO", "KIDS") == "BATABAMBINO"
-    assert get_brand_group("BATA", "KIDS") is None
+def test_catalog_rules_describe_allowed_brand_segment_pairs():
+    assert is_valid_pair("ECCO", "ADULTS")
+    assert is_valid_pair("ECCO", "KIDS")
+    assert is_valid_pair("AWLAB", "KIDS")
+    assert not is_valid_pair("BATA", "KIDS")
+    assert not is_valid_pair("ECOMM", "KIDS")
+    assert is_valid_pair("CORSO", "KIDS")
+    assert not is_valid_pair("OKAIDI", "KIDS")
     assert get_brands_by_age_group("ADULTS") == [
-        "BATA", "ECCO", "GEOX", "REPLAY", "SCARPIERA", "STUDIO"
+        "AWLAB", "BATA", "CORSO", "ECCO", "ECOMM", "GEOX", "REPLAY", "SCARPIERA", "STUDIO"
     ]
-    assert get_brands_by_age_group("KIDS") == ["BAMB", "ECCO", "GEOX"]
-    assert get_brand_group_names() == ["BATABAMBINO", "ECCOGEOXSTUDIO", "SCARPIERA"]
-    assert set(get_brand_age_group_pairs("BATABAMBINO")) == {
-        ("BATA", "ADULTS"),
-        ("BAMB", "KIDS"),
-        ("ECCO", "KIDS"),
-        ("GEOX", "KIDS"),
-    }
+    assert get_brands_by_age_group("KIDS") == ["AWLAB", "BAMB", "CORSO", "ECCO", "GEOX"]
 
 
-def test_capacity_list_includes_every_store_pool_and_preserves_zero(logged_in_client):
+def test_capacity_list_shows_only_stocked_pairs_of_retail_stores(logged_in_client):
     alpha = add_store("Alpha")
     beta = add_store("Beta")
-    add_capacity(alpha, "ECCOGEOXSTUDIO", 0)
+    warehouse = add_store("Warehouse", "warehouse")
+    add_stock(warehouse, "ECCO", 20)
+    add_capacity(alpha, "ECCO", 0)
+    add_capacity(alpha, "ECCO", 7, segment="KIDS")
+    add_capacity(alpha, "BATA", 50)
+    add_stock(alpha, "ECCO", 5)
+    add_stock(alpha, "ECCO", 3, segment="KIDS")
+    add_stock(alpha, "GEOX", 4)
+    add_stock(alpha, "BATA", 9, category="SLIPPERS")
+    add_stock(alpha, "SCARPIERA", 0)
+    add_stock(alpha, "OKAIDI", 8, segment="KIDS")
+    add_stock(beta, "BAMB", 0, segment="KIDS")
     alpha.total_capacity = 500
     db.session.commit()
 
@@ -89,39 +92,38 @@ def test_capacity_list_includes_every_store_pool_and_preserves_zero(logged_in_cl
             "store_id": alpha.id,
             "store_name": "Alpha",
             "total_capacity": 500,
-            "capacities": {
-                "BATABAMBINO": None,
-                "ECCOGEOXSTUDIO": 0,
-                "SCARPIERA": None,
-            },
+            "capacities": [
+                {"brand": "ECCO", "segment": "ADULTS", "capacity": 0},
+                {"brand": "ECCO", "segment": "KIDS", "capacity": 7},
+                {"brand": "GEOX", "segment": "ADULTS", "capacity": None},
+            ],
         },
         {
             "store_id": beta.id,
             "store_name": "Beta",
             "total_capacity": None,
-            "capacities": {
-                "BATABAMBINO": None,
-                "ECCOGEOXSTUDIO": None,
-                "SCARPIERA": None,
-            },
+            "capacities": [],
         },
     ]
 
 
 def test_capacity_update_creates_updates_and_rejects_invalid_input(logged_in_client):
     store = add_store("City Store")
-    url = f"/capacities/{store.id}/ECCOGEOXSTUDIO"
+    url = f"/capacities/{store.id}/ECCO/KIDS"
 
     assert logged_in_client.put(url, json={"capacity": 42}).get_json() == {
-        "brand": "ECCOGEOXSTUDIO",
+        "brand": "ECCO",
+        "segment": "KIDS",
         "capacity": 42,
     }
     assert logged_in_client.put(url, json={"capacity": 0}).get_json()["capacity"] == 0
     assert BrandCapacity.query.one().capacity == 0
     assert logged_in_client.put(url, json={"capacity": -1}).status_code == 400
     assert logged_in_client.put(url, json={"capacity": "many"}).status_code == 400
-    assert logged_in_client.put(f"/capacities/{store.id}/GEOX", json={"capacity": 1}).status_code == 404
-    assert logged_in_client.put("/capacities/999/ECCOGEOXSTUDIO", json={"capacity": 1}).status_code == 404
+    assert logged_in_client.put(f"/capacities/{store.id}/BATA/KIDS", json={"capacity": 1}).status_code == 404
+    assert logged_in_client.put(f"/capacities/{store.id}/ECCOGEOXSTUDIO/ADULTS", json={"capacity": 1}).status_code == 404
+    assert logged_in_client.put(f"/capacities/{store.id}/ECCO", json={"capacity": 1}).status_code == 404
+    assert logged_in_client.put("/capacities/999/ECCO/ADULTS", json={"capacity": 1}).status_code == 404
 
 
 def test_total_capacity_update_saves_overwrites_and_rejects_invalid_input(logged_in_client):
@@ -148,7 +150,7 @@ def test_transfer_options_calculate_total_free_space_across_all_brands(logged_in
     other_store = add_store("Other")
     destination_store.total_capacity = 1000
     db.session.commit()
-    add_capacity(destination_store, "ECCOGEOXSTUDIO", 300)
+    add_capacity(destination_store, "ECCO", 300)
     add_stock(destination_store, "ECCO", 100)
     add_stock(destination_store, "BATA", 200)
     add_stock(destination_store, "ECCO", 50, segment="KIDS")
@@ -170,8 +172,8 @@ def test_transfer_options_total_free_space_is_none_when_unset_and_can_be_negativ
     unset = add_store("Unset total")
     overfull = add_store("Overfull total")
     warehouse = add_store("Warehouse", "warehouse")
-    add_capacity(unset, "ECCOGEOXSTUDIO", 100)
-    add_capacity(overfull, "ECCOGEOXSTUDIO", 100)
+    add_capacity(unset, "ECCO", 100)
+    add_capacity(overfull, "ECCO", 100)
     overfull.total_capacity = 10
     db.session.commit()
     add_stock(overfull, "BATA", 11)
@@ -186,7 +188,7 @@ def test_transfer_options_total_free_space_is_none_when_unset_and_can_be_negativ
 def test_transfer_options_calculate_free_space_for_selected_pool(logged_in_client):
     source = add_store("Source")
     destination_store = add_store("Destination")
-    add_capacity(destination_store, "ECCOGEOXSTUDIO", 10000)
+    add_capacity(destination_store, "ECCO", 10000)
     add_stock(destination_store, "ECCO", 5000)
     add_stock(destination_store, "ECCO", 700, segment="KIDS")
     add_transfer(source, destination_store, "ECCO", 1000)
@@ -197,31 +199,30 @@ def test_transfer_options_calculate_free_space_for_selected_pool(logged_in_clien
     assert destination(response.get_json(), destination_store.id)["free_space"] == 4000
 
 
-def test_transfer_options_combine_every_pair_in_a_shared_pool(logged_in_client):
+def test_transfer_options_keep_each_brand_segment_pair_separate(logged_in_client):
     source = add_store("Source")
     destination_store = add_store("Destination")
-    add_capacity(destination_store, "BATABAMBINO", 100)
+    add_capacity(destination_store, "BATA", 100)
+    add_capacity(destination_store, "BAMB", 100, segment="KIDS")
     add_stock(destination_store, "BATA", 10)
     add_stock(destination_store, "BAMB", 15, segment="KIDS")
     add_stock(destination_store, "ECCO", 20, segment="KIDS")
-    add_stock(destination_store, "GEOX", 5, segment="KIDS")
-    add_stock(destination_store, "ECCO", 99)
     add_stock(destination_store, "BAMB", 50, segment="KIDS", category="SLIPPERS")
     add_transfer(source, destination_store, "BATA", 3)
     add_transfer(source, destination_store, "ECCO", 4, segment="KIDS")
-    add_transfer(source, destination_store, "GEOX", 2, segment="KIDS")
+    add_transfer(source, destination_store, "BAMB", 2, segment="KIDS")
 
     adults = logged_in_client.get("/transfer-options?brand=BATA&segment=ADULTS").get_json()
     kids = logged_in_client.get("/transfer-options?brand=BAMB&segment=KIDS").get_json()
 
-    assert destination(adults, destination_store.id)["free_space"] == 41
-    assert destination(kids, destination_store.id)["free_space"] == 41
+    assert destination(adults, destination_store.id)["free_space"] == 87
+    assert destination(kids, destination_store.id)["free_space"] == 83
 
 
 def test_transfer_options_ignore_old_transfers(logged_in_client):
     source = add_store("Source")
     destination_store = add_store("Destination")
-    add_capacity(destination_store, "ECCOGEOXSTUDIO", 10000)
+    add_capacity(destination_store, "ECCO", 10000)
     add_transfer(source, destination_store, "ECCO", 1000, days_old=6)
 
     payload = logged_in_client.get(
@@ -231,7 +232,7 @@ def test_transfer_options_ignore_old_transfers(logged_in_client):
     assert destination(payload, destination_store.id)["free_space"] == 10000
 
 
-def test_transfer_options_use_exact_stock_for_sources_and_brand_group_for_destinations(logged_in_client):
+def test_transfer_options_use_exact_pair_for_sources_and_destinations(logged_in_client):
     ecco_source = add_store("Ecco Source")
     geox_source = add_store("Geox Source")
     kids_destination = add_store("Kids Destination")
@@ -239,8 +240,8 @@ def test_transfer_options_use_exact_stock_for_sources_and_brand_group_for_destin
     warehouse = add_store("Warehouse", "warehouse")
     add_stock(ecco_source, "ECCO", 4, segment="KIDS")
     add_stock(geox_source, "GEOX", 7, segment="KIDS")
-    add_capacity(kids_destination, "BATABAMBINO", 100)
-    add_capacity(adult_destination, "ECCOGEOXSTUDIO", 100)
+    add_capacity(kids_destination, "ECCO", 100, segment="KIDS")
+    add_capacity(adult_destination, "ECCO", 100)
 
     response = logged_in_client.get("/transfer-options?brand=ECCO&segment=KIDS")
     payload = response.get_json()
@@ -255,16 +256,27 @@ def test_transfer_options_use_exact_stock_for_sources_and_brand_group_for_destin
     assert destination(payload, warehouse.id)["free_space"] is None
 
 
+def test_transfer_options_list_gamarj_warehouse_only_as_source(logged_in_client):
+    gamarj = add_store("WH_Gamarj", "warehouse")
+    gamarj.location_code = "WH-GAMARJ"
+    konserv = add_store("WH_Konserv", "warehouse")
+    konserv.location_code = "WH-KONSERV"
+    db.session.commit()
+
+    payload = logged_in_client.get("/transfer-options?brand=ECCO&segment=ADULTS").get_json()
+
+    assert {store["id"] for store in payload["sources"]} == {gamarj.id, konserv.id}
+    assert {store["id"] for store in payload["destinations"]} == {konserv.id}
+
+
 def test_transfer_options_reject_invalid_catalog_selection(logged_in_client):
     assert logged_in_client.get("/transfer-options?brand=BATA&segment=KIDS").status_code == 400
     assert logged_in_client.get("/transfer-options?brand=ECCO&segment=BABIES").status_code == 400
 
 
-@pytest.mark.parametrize("segment,group", [
-    ("ADULTS", "ECCOGEOXSTUDIO"), ("KIDS", "BATABAMBINO"),
-])
+@pytest.mark.parametrize("segment", ["ADULTS", "KIDS"])
 def test_zero_capacity_hides_retail_destination_but_not_sources_or_warehouses(
-    logged_in_client, segment, group,
+    logged_in_client, segment,
 ):
     zero = add_store("Zero capacity")
     unset = add_store("Unset capacity")
@@ -273,7 +285,7 @@ def test_zero_capacity_hides_retail_destination_but_not_sources_or_warehouses(
     zero_warehouse = add_store("Zero warehouse", "warehouse")
     unset_warehouse = add_store("Unset warehouse", "warehouse")
     for store, capacity in ((zero, 0), (full, 10), (overfull, 10), (zero_warehouse, 0)):
-        add_capacity(store, group, capacity)
+        add_capacity(store, "ECCO", capacity, segment=segment)
     for store, quantity in ((zero, 1), (full, 10), (overfull, 11)):
         add_stock(store, "ECCO", quantity, segment=segment)
 
@@ -293,12 +305,12 @@ def test_zero_capacity_hides_retail_destination_but_not_sources_or_warehouses(
 
 def test_setting_capacity_to_zero_removes_destination_on_next_load(logged_in_client):
     store = add_store("Destination")
-    add_capacity(store, "ECCOGEOXSTUDIO", 100)
+    add_capacity(store, "ECCO", 100)
     options_url = "/transfer-options?brand=ECCO&segment=ADULTS"
     assert destination(logged_in_client.get(options_url).get_json(), store.id)
 
     response = logged_in_client.put(
-        f"/capacities/{store.id}/ECCOGEOXSTUDIO", json={"capacity": 0},
+        f"/capacities/{store.id}/ECCO/ADULTS", json={"capacity": 0},
     )
     assert response.status_code == 200
     payload = logged_in_client.get(options_url).get_json()

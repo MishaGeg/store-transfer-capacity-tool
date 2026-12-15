@@ -636,6 +636,14 @@
         const BRANDS_BY_SEGMENT = JSON.parse(
             document.getElementById("root").dataset.brandsBySegment
         );
+        const ALL_BRANDS = [...new Set(Object.values(BRANDS_BY_SEGMENT).flat())].sort();
+        const SEGMENT_LABELS = { ADULTS: "Adults", KIDS: "Kids" };
+
+        function segmentsForBrand(brand) {
+            return Object.keys(BRANDS_BY_SEGMENT).filter(
+                segment => BRANDS_BY_SEGMENT[segment].includes(brand)
+            );
+        }
         const EMPTY_TRANSFER_OPTIONS = { sources: [], destinations: [] };
 
 
@@ -1371,12 +1379,8 @@
 
 
 
-            const brands = BRANDS_BY_SEGMENT[selectedSegment] || [];
-
-
-
-
-
+            const brands = ALL_BRANDS;
+            const segments = segmentsForBrand(selectedBrand);
 
             useEffect(() => {
 
@@ -1387,21 +1391,20 @@
                     return;
                 }
 
-                if (
-                    !selectedBrand ||
-                    !brands.includes(
-                        selectedBrand
-                    )
-                ) {
+                if (!brands.includes(selectedBrand)) {
+                    setSelectedBrand(brands[0]);
+                    return;
+                }
 
-                    setSelectedBrand(
-                        brands[0]
-                    );
+                const validSegments = segmentsForBrand(selectedBrand);
+                if (!validSegments.includes(selectedSegment)) {
+                    setSelectedSegment(validSegments[0]);
                 }
 
             }, [
                 brands,
-                selectedBrand
+                selectedBrand,
+                selectedSegment
             ]);
 
 
@@ -3450,17 +3453,6 @@
 
 
 
-                                <span className="toolbar-label">სქესი</span>
-
-                                <select className="brand-select" value={selectedSegment} onChange={event => {
-                                    setSelectedSegment(event.target.value);
-                                    setSelectedBrand("");
-                                    setLastSubmitErrors([]);
-                                }}>
-                                    <option value="ADULTS">Adults</option>
-                                    <option value="KIDS">Kids</option>
-                                </select>
-
                                 <span className="toolbar-label">
                                     ბრენდი
                                 </span>
@@ -3469,10 +3461,13 @@
                                     value={selectedBrand}
 
                                     onChange={event => {
+                                        const brand = event.target.value;
+                                        const validSegments = segmentsForBrand(brand);
 
-                                        setSelectedBrand(
-                                            event.target.value
-                                        );
+                                        setSelectedBrand(brand);
+                                        if (!validSegments.includes(selectedSegment)) {
+                                            setSelectedSegment(validSegments[0]);
+                                        }
 
                                         setLastSubmitErrors([]);
 
@@ -3509,6 +3504,19 @@
                                         )
                                     )}
 
+                                </select>
+
+                                <span className="toolbar-label">სქესი</span>
+
+                                <select className="brand-select" value={selectedSegment} onChange={event => {
+                                    setSelectedSegment(event.target.value);
+                                    setLastSubmitErrors([]);
+                                }}>
+                                    {segments.map(segment => (
+                                        <option key={segment} value={segment}>
+                                            {SEGMENT_LABELS[segment] ?? segment}
+                                        </option>
+                                    ))}
                                 </select>
 
 

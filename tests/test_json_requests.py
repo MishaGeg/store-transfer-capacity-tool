@@ -4,7 +4,7 @@ from models import BrandCapacity, PlannedTransfer, Store, db
 
 
 @pytest.mark.parametrize("method,path", [
-    ("PUT", "/capacities/{store_id}/ECCOGEOXSTUDIO"),
+    ("PUT", "/capacities/{store_id}/ECCO/ADULTS"),
     ("POST", "/transfers"),
 ])
 @pytest.mark.parametrize("body", [
@@ -18,7 +18,7 @@ def test_json_endpoints_reject_invalid_bodies_without_changes(
     db.session.add(store)
     db.session.flush()
     db.session.add(BrandCapacity(
-        store_id=store.id, brand="ECCOGEOXSTUDIO", capacity=42,
+        store_id=store.id, brand="ECCO", segment="ADULTS", capacity=42,
     ))
     db.session.commit()
 

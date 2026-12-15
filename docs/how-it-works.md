@@ -24,9 +24,9 @@
 The API and database use `segment` for the age group: `ADULTS` or `KIDS`.
 
 ```text
-Available space = configured group capacity
-                  - current group FOOTWEAR stock
-                  - group inbound planned quantities submitted in the last five days
+Available space = configured brand/age-group capacity
+                  - current FOOTWEAR stock of that brand and age group
+                  - inbound planned quantities of that brand and age group submitted in the last five days
 ```
 
 Slippers do not count toward capacity. Outbound plans are not subtracted from
@@ -34,26 +34,22 @@ current stock. At five days, plans stop reserving space and disappear from both
 transfer lists. Their records remain in the database. Negative available space
 indicates a shortfall.
 
-## Shared capacity groups
+## Brand capacities
 
-Several brand/age-group pairs share the same physical space, so they share one capacity per location:
+Each brand has its own dedicated space, so every brand/age-group pair has its
+own capacity per location. ECCO Adults and ECCO Kids are separate capacities.
+The allowed pairs are listed in `BRAND_SEGMENTS` in [catalog.py](../catalog.py):
 
-| Capacity group | Brand / age-group pairs |
+| Age group | Brands |
 | --- | --- |
-| `ECCOGEOXSTUDIO` | ECCO/ADULTS, GEOX/ADULTS, STUDIO/ADULTS, REPLAY/ADULTS |
-| `BATABAMBINO` | BATA/ADULTS, BAMB/KIDS, ECCO/KIDS, GEOX/KIDS |
-| `SCARPIERA` | SCARPIERA/ADULTS |
-
-The assignments are defined in `BRAND_AGE_GROUP` in [catalog.py](../catalog.py)
-and can change with business requirements. Stock and transfers contain
-individual brand names; capacity records contain group labels. For example,
-ECCO Adults and ECCO Kids use different groups.
+| `ADULTS` | AWLAB, BATA, CORSO, ECCO, ECOMM, GEOX, REPLAY, SCARPIERA, STUDIO |
+| `KIDS` | AWLAB, BAMB, CORSO, ECCO, GEOX |
 
 ## Transfer eligibility
 
 Retail sources require positive FOOTWEAR stock for the exact selected brand
 and age group. Retail destinations require positive configured capacity for
-that pair's group; zero or unset capacity hides the destination column.
+that pair; zero or unset capacity hides the destination column.
 Warehouses always appear as sources and destinations. A warehouse without
 configured capacity has unknown available space (`null`), rather than zero.
 
@@ -74,8 +70,8 @@ Accepted rows with the same location, brand, category, and age group are summed.
 
 - **Advisory capacity:** supply chain specialists keep the final decision
   about a plan. The tool provides capacity guidance; actual transfers happen in CRM.
-- **Shared capacity groups:** the grouped brand/age-group combinations occupy
-  the same physical store space, so their stock consumes one shared capacity.
+- **Per-brand capacity:** each brand has dedicated store space, so stock of
+  one brand/age-group pair never uses another pair's capacity.
 - **Partial-success submissions:** valid rows can be saved while rejected rows
   are returned for correction. Clients must inspect both `created` and `errors`.
 - **Working plans, not history:** CRM is the system of record for transaction

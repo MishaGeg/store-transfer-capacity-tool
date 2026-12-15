@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/MishaGeg/store-transfer-capacity-tool/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MishaGeg/store-transfer-capacity-tool/actions/workflows/tests.yml)
 
-How many more pairs of shoes can a store receive? Several brands share floor space, and recent inbound plans already reserve some of it. This Flask application combines stock from Excel with those plans and shows the remaining capacity as a supply chain specialist plans a transfer. Store managers can sign in to see what is coming. The CRM records the actual stock movement.
+How many more pairs of shoes can a store receive? Each brand has its own floor space, and recent inbound plans already reserve some of it. This Flask application combines stock from Excel with those plans and shows the remaining capacity as a supply chain specialist plans a transfer. Store managers can sign in to see what is coming. The CRM records the actual stock movement.
 
 ![Transfer planner with a saved transfer of 5 pairs from West Store to East Store and 85 spaces remaining at East Store](docs/transfer-planner.png)
 
@@ -12,7 +12,7 @@ The **5** in the West Store row is the saved plan. The green **85** above the Ea
 
 ## Features
 
-- **Live free space** per destination: group capacity minus current footwear stock minus inbound plans from the last five days. [How it works](docs/how-it-works.md#available-space)
+- **Live free space** per destination: brand capacity minus current footwear stock minus inbound plans from the last five days. [How it works](docs/how-it-works.md#available-space)
 - **Excel stock import** with per-row validation and skipped-row reasons.
 - **Two roles:** supply chain specialists plan and manage; store managers view incoming plans read-only.
 - **Secure by default:** session login with CSRF tokens, per-IP login rate limiting in Redis, one-hour idle timeout, and a restricted database role for the app.
@@ -32,7 +32,7 @@ Flask renders Jinja pages and serves the React planner's API. The web app connec
 Follow the [local setup guide](docs/setup.md) with a fresh, disposable database, then try the [sample workbook](samples/stock_sample.xlsx) (six synthetic rows; importing it overwrites matching quantities):
 
 1. **Import.** Sign in as a supply chain user and upload the workbook on the import page. Expect **6 accepted rows**.
-2. **Set capacity.** Find the retail store with **10** pairs of adult ECCO footwear (column E). On the capacities page, set its `ECCOGEOXSTUDIO` group to **100**. Select **Adults** and **ECCO** on the planner: the destination shows **90** free.
+2. **Set capacity.** Find the retail store with **10** pairs of adult ECCO footwear (column E). On the capacities page, set its `ECCO / Adults` capacity to **100**. Select **Adults** and **ECCO** on the planner: the destination shows **90** free.
 3. **Plan a transfer.** Enter **5** where the row of the store with **40** pairs meets that destination column and submit. The cell locks and free space drops to **85**.
 4. **View the plan.** Sign in as a store manager and open `/public-transfers`. The plan shows the same source, destination and quantity.
 
@@ -58,7 +58,7 @@ Follow the [local setup guide](docs/setup.md) with a fresh, disposable database,
 | --- | --- |
 | `app.py` | Configuration, extensions, blueprint registration, and shared error handlers |
 | `models.py` | Database models and constraints |
-| `catalog.py` | Brand/age-group mappings and shared capacity groups |
+| `catalog.py` | Allowed brand/age-group pairs |
 | `transfers.py` | Transfer APIs, grid options, and available-space calculation |
 | `capacities.py` | Capacity listing and updates |
 | `stock_snapshot.py` | Excel loading, validation, aggregation, and stock persistence |

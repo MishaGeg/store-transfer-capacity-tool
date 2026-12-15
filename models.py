@@ -81,13 +81,17 @@ class BrandCapacity(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     brand = db.Column(db.String(50), nullable=False)
+    segment = db.Column(db.String(10), nullable=False)
     capacity = db.Column(db.Integer, nullable=False)
 
     store_id = db.Column(db.Integer, db.ForeignKey("stores.id"), nullable=False)
 
     __table_args__ = (
         db.UniqueConstraint(
-            "store_id", "brand", name="unique_brand_capacity_store_id_brand"
+            "store_id", "brand", "segment", name="unique_brand_capacity_store_id_brand_segment"
+        ),
+        db.CheckConstraint(
+            "segment IN ('ADULTS', 'KIDS')", name="check_capacity_segment"
         ),
     )
 

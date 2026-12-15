@@ -49,7 +49,7 @@ def login(client):
     ("POST", "/logout"),
     ("POST", "/transfers"),
     ("DELETE", "/transfers/1"),
-    ("PUT", "/capacities/1/ECCOGEOXSTUDIO"),
+    ("PUT", "/capacities/1/ECCO/ADULTS"),
     ("POST", "/import-stock"),
 ])
 @pytest.mark.parametrize("token", [None, "invalid-token"])
@@ -141,7 +141,7 @@ def test_valid_tokens_allow_upload_capacity_transfer_and_deletion(csrf_client):
     assert StockSnapshot.query.one().quantity == 10
 
     response = send(
-        csrf_client, "PUT", f"/capacities/{destination.id}/ECCOGEOXSTUDIO",
+        csrf_client, "PUT", f"/capacities/{destination.id}/ECCO/ADULTS",
         headers={"X-CSRFToken": page_token(csrf_client, "/edit-capacities")},
         json={"capacity": 100},
     )
