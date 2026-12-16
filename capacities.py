@@ -2,11 +2,36 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
-from catalog import CAPACITY_GROUPS, HIDDEN_LOCATION_CODES, capacity_group_pairs
+from catalog import (
+    CAPACITY_GROUPS,
+    HIDDEN_LOCATION_CODES,
+    TOTAL_ONLY_GROUPS,
+    capacity_group_pairs,
+)
 from models import BrandCapacity, StockSnapshot, Store, db
 from permissions import supply_chain_required
 
 capacities_bp = Blueprint("capacities", __name__)
+
+
+def total_only_group(store_id):
+    groups = {row.brand_group for row in BrandCapacity.query.filter_by(store_id=store_id)}
+    if len(groups) != 1 or next(iter(groups)) not in TOTAL_ONLY_GROUPS:
+        return None
+    group = next(iter(groups))
+    stocked_pairs = (
+        db.session.query(StockSnapshot.brand, StockSnapshot.segment)
+        .filter(
+            StockSnapshot.store_id == store_id,
+            StockSnapshot.category == "FOOTWEAR",
+            StockSnapshot.quantity > 0,
+        )
+        .distinct()
+        .all()
+    )
+    if any(tuple(pair) not in capacity_group_pairs(group) for pair in stocked_pairs):
+        return None
+    return group
 
 
 def capacity_list():
@@ -44,6 +69,7 @@ def capacity_list():
                 "store_name": store.name,
                 "total_capacity": store.total_capacity,
                 "capacities": capacities,
+                "total_only_group": total_only_group(store.id),
             }
         )
 
@@ -92,11 +118,8 @@ def show_capacities():
 @capacities_bp.route("/capacities/<int:store_id>/<brand_group>", methods=["PUT"])
 @supply_chain_required
 def update_capacities(store_id, brand_group):
-    if (
-        not 1 <= store_id <= 2_147_483_647
-        or brand_group not in CAPACITY_GROUPS
-        or db.session.get(Store, store_id) is None
-    ):
+    store = db.session.get(Store, store_id) if 1 <= store_id <= 2_147_483_647 else None
+    if store is None or brand_group not in CAPACITY_GROUPS:
         return jsonify({"error": "wrong store/brand group"}), 404
 
     if not current_user.can_edit_group(brand_group):
@@ -112,6 +135,9 @@ def update_capacities(store_id, brand_group):
     else:
         row = BrandCapacity(store_id=store_id, brand_group=brand_group, capacity=new_capacity)
         db.session.add(row)
+    db.session.flush()
+    if total_only_group(store.id) == brand_group:
+        store.total_capacity = new_capacity
     try:
         db.session.commit()
     except SQLAlchemyError:

@@ -621,11 +621,18 @@
                 header.appendChild(createDisplayElement('div', 'store-name', storeData.store_name));
                 const brandsList = createDisplayElement('div', 'brands-list');
 
-                brandsList.appendChild(createCapacityRow(
-                    storeData, 'ჯამური', null, storeData.total_capacity
-                ));
-                for (const row of rows) {
-                    brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', row, row.capacity));
+                const totalOnlyRow = storeData.capacities.find(row => row.brand_group === storeData.total_only_group);
+                if (totalOnlyRow) {
+                    brandsList.appendChild(createCapacityRow(
+                        storeData, 'ჯამური', null, totalOnlyRow.capacity, totalOnlyRow
+                    ));
+                } else {
+                    brandsList.appendChild(createCapacityRow(
+                        storeData, 'ჯამური', null, storeData.total_capacity
+                    ));
+                    for (const row of rows) {
+                        brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', row, row.capacity));
+                    }
                 }
 
                 card.append(header, brandsList);
@@ -639,7 +646,7 @@
             }
         }
 
-        function createCapacityRow(storeData, label, pair, capacity) {
+        function createCapacityRow(storeData, label, pair, capacity, saveAs = pair) {
             const row = createDisplayElement('div', 'brand-row');
             const info = createDisplayElement('div', 'brand-info');
             info.append(
@@ -651,16 +658,16 @@
                 info,
                 createDisplayElement('div', 'capacity-value', capacity === null || capacity === 0 ? '-' : capacity)
             );
-            const canEdit = pair === null
+            const canEdit = saveAs === null
                 ? CAN_EDIT_TOTAL
-                : EDITABLE_GROUPS === null || EDITABLE_GROUPS.includes(pair.brand_group);
+                : EDITABLE_GROUPS === null || EDITABLE_GROUPS.includes(saveAs.brand_group);
             if (canEdit) {
                 const button = createDisplayElement('button', 'row-edit-btn edit-btn', 'შეცვლა');
                 button.type = 'button';
                 button.addEventListener('click', () => {
                     openEditModal(
-                        storeData.store_id, storeData.store_name, pair,
-                        capacity === null ? '' : capacity
+                        storeData.store_id, storeData.store_name, saveAs,
+                        capacity === null ? '' : capacity, label
                     );
                 });
                 row.appendChild(button);
@@ -668,11 +675,11 @@
             return row;
         }
 
-        function openEditModal(storeId, storeName, pair, capacity) {
+        function openEditModal(storeId, storeName, pair, capacity, label) {
             currentEdit = { storeId, storeName, pair, capacity };
 
             document.getElementById('storeNameField').value = storeName;
-            document.getElementById('brandField').value = pair === null ? 'ჯამური' : pair.brand_group;
+            document.getElementById('brandField').value = pair === null || label === 'ჯამური' ? 'ჯამური' : pair.brand_group;
             document.getElementById('capacityField').value = capacity;
             document.getElementById('errorMsg').textContent = '';
 

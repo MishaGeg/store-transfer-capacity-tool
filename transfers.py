@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased
 from catalog import (
     CAPACITY_GROUPS,
     HIDDEN_LOCATION_CODES,
+    TOTAL_ONLY_GROUPS,
     TRANSFER_GROUPS,
     capacity_group_of,
     capacity_group_pairs,
@@ -25,7 +26,13 @@ SOURCE_ONLY_LOCATION_CODES = {"WH-GAMARJ"}
 @supply_chain_required
 def transfers_page():
     brand_groups = [group for group in TRANSFER_GROUPS if current_user.can_plan(group)]
-    return render_template("transfers.html", brand_groups=brand_groups)
+    total_only = [group for group in brand_groups if capacity_group_of(group) in TOTAL_ONLY_GROUPS]
+    return render_template(
+        "transfers.html",
+        brand_groups=brand_groups,
+        total_only_groups=total_only,
+        user_id=current_user.id,
+    )
 
 
 def store_data(store):

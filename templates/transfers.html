@@ -615,7 +615,7 @@
 
 <body>
 
-    <div id="root" data-brand-groups='{{ brand_groups | tojson }}'></div>
+    <div id="root" data-brand-groups='{{ brand_groups | tojson }}' data-total-only-groups='{{ total_only_groups | tojson }}' data-user-id='{{ user_id }}'></div>
 
 
 
@@ -647,6 +647,9 @@
         const BRAND_GROUPS = JSON.parse(
             document.getElementById("root").dataset.brandGroups
         );
+        const TOTAL_ONLY_GROUPS = JSON.parse(
+            document.getElementById("root").dataset.totalOnlyGroups
+        );
         const STEP_LABELS = {
             file: "ფაილი",
             paste: "ჩასმა",
@@ -677,11 +680,14 @@
             "ICR_Shoes_2",
         ];
 
+        const USER_ID =
+            document.getElementById("root").dataset.userId;
+
         const STORE_ORDER_KEY =
-            "transfers-store-order-v3";
+            `transfers-store-order-v4:user-${USER_ID}`;
 
         const SELECTION_KEY =
-            "transfers-selection-v1";
+            `transfers-selection-v2:user-${USER_ID}`;
 
 
 
@@ -3166,7 +3172,7 @@
 
 
                         {renderBadge("ჯამური", freeSpaceFor(store.id, "total_free_space"))}
-                        {renderBadge("ბრენდი", freeSpaceFor(store.id))}
+                        {!TOTAL_ONLY_GROUPS.includes(selectedBrand) && renderBadge("ბრენდი", freeSpaceFor(store.id))}
 
                     </th>
                 );
@@ -3516,6 +3522,7 @@
                                         event.target.value = "";
                                     }}
                                 />
+
 
                                 <button
                                     type="button"

@@ -53,6 +53,12 @@ A transfer of ECCO KIDS into a store uses the same BATABAMBINO space as a
 transfer of BATABAMBINO. Stock imports keep brand and age group; the app adds
 them up per group.
 
+CORSO is listed in `TOTAL_ONLY_GROUPS`. A store whose only capacity group is
+CORSO, with no footwear stock of other brands, shows a single "ჯამური" row:
+its CORSO capacity and its total are one number. Saving either one (CORSO
+capacity by a CORSO or admin account, total by admin) sets both, and the
+planner shows only the ჯამური free space for CORSO.
+
 Other brands, such as AWLAB, ECOMM and REPLAY, have no brand capacity and are not
 planned. Their FOOTWEAR stock still counts toward a store's total free space.
 

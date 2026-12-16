@@ -1,8 +1,8 @@
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
 
-from capacities import read_capacity
-from models import Store, db
+from capacities import read_capacity, total_only_group
+from models import BrandCapacity, Store, db
 from permissions import admin_required, supply_chain_required
 
 stores_bp = Blueprint("stores", __name__)
@@ -29,6 +29,9 @@ def update_total_capacity(store_id):
         return error
 
     store.total_capacity = new_capacity
+    group = total_only_group(store.id)
+    if group is not None:
+        BrandCapacity.query.filter_by(store_id=store.id, brand_group=group).one().capacity = new_capacity
     try:
         db.session.commit()
     except SQLAlchemyError:
