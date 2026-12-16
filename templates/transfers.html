@@ -393,6 +393,15 @@
             overflow-wrap: anywhere;
         }
 
+        .capacity-value.primary {
+            font-weight: 700;
+        }
+
+        .capacity-value.low {
+            background: #fef3c7;
+            color: #b45309;
+        }
+
         .capacity-value.negative {
             background: var(--danger-light);
             color: var(--danger);
@@ -1609,6 +1618,28 @@
                 };
             }
 
+            const draftInboundByStore = useMemo(() => {
+                const inbound = new Map();
+                for (const [key, value] of Object.entries(currentDrafts)) {
+                    if (String(value).trim() === "") {
+                        continue;
+                    }
+                    const parsed = parseCell(key, value);
+                    if (parsed.error) {
+                        continue;
+                    }
+                    const added = parsed.quantities.reduce((sum, q) => sum + Number(q), 0);
+                    const removed = parsed.removeCount > 0
+                        ? (activeTransfersByCell.get(key) ?? [])
+                            .slice(-parsed.removeCount)
+                            .reduce((sum, t) => sum + Number(t.quantity), 0)
+                        : 0;
+                    const toId = Number(key.slice(key.indexOf("-") + 1));
+                    inbound.set(toId, (inbound.get(toId) ?? 0) + added - removed);
+                }
+                return inbound;
+            }, [currentDrafts, activeTransfersByCell]);
+
             const [focusAfter, setFocusAfter] =
                 useState(null);
 
@@ -1715,8 +1746,31 @@
                     store => Number(store.id) === Number(storeId)
                 );
                 return typeof destination?.[field] === "number"
+                    ? destination[field] - (draftInboundByStore.get(Number(storeId)) ?? 0)
+                    : null;
+            }
+
+            function capacityFor(storeId, field = "capacity") {
+                const destination = transferOptions.destinations.find(
+                    store => Number(store.id) === Number(storeId)
+                );
+                return typeof destination?.[field] === "number"
                     ? destination[field]
                     : null;
+            }
+
+            function totalOverflows() {
+                const overflows = [];
+                for (const [storeId, delta] of draftInboundByStore) {
+                    const free = freeSpaceFor(storeId, "total_free_space");
+                    if (delta > 0 && free !== null && free < 0) {
+                        const store = transferOptions.destinations.find(
+                            item => Number(item.id) === storeId
+                        );
+                        overflows.push(`${store?.name ?? storeId}: ${-free}-ით მეტი`);
+                    }
+                }
+                return overflows;
             }
 
 
@@ -1743,7 +1797,6 @@
                 const unusable = sheets.reduce((sum, sheet) => sum + sheet.unusable, 0);
                 const unknownCodes = new Set();
                 const notInGrid = new Set();
-                const sources = [];
                 const problems = [];
 
                 for (const sheet of sheets) {
@@ -1763,8 +1816,6 @@
                         problems.push(`${source.name}-ში ${selectedBrand}-ის ნაშთი არ არის, ამიტომ ამ ცხრილში არ ჩანს`);
                         continue;
                     }
-
-                    sources.push(source.name);
 
                     for (const code of codes) {
                         const destination = storeByCode.get(code);
@@ -1809,7 +1860,7 @@
 
                 const shortList = items =>
                     items.length > 5
-                        ? `${items.slice(0, 5).join(", ")} and ${items.length - 5} more`
+                        ? `${items.slice(0, 5).join(", ")} და კიდევ ${items.length - 5}`
                         : items.join(", ");
 
                 if (!sheets.length) {
@@ -1820,7 +1871,7 @@
                 const parts = [];
                 if (filledCells) {
                     parts.push(
-                        `ფაილი: ${filledPairs} წყვილი ${filledCells} უჯრაში (${sources.join(", ")})` +
+                        `ფაილი: ${filledPairs} წყვილი ${filledCells} მაღაზიაში` +
                         (addedToSaved ? `, ${addedToSaved} დაემატა შენახულ ტრანსფერებს +N-ად` : "") +
                         ". შეამოწმეთ და დასაფიქსირებლად დააჭირეთ Enter-ს."
                     );
@@ -1831,7 +1882,7 @@
                     parts.push(`ჩანაცვლდა ${replacedDrafts} აკრეფილი რაოდენობა.`);
                 }
                 if (unusable) {
-                    parts.push(`${unusable} უჯრა არ იყო მთელი რიცხვი და გამოტოვდა, ამიტომ ჯამი შეიძლება ნაკლები იყოს.`);
+                    parts.push(`ფაილში ${unusable} რაოდენობა არ იყო მთელი რიცხვი და გამოტოვდა, ამიტომ ჯამი შეიძლება ნაკლები იყოს.`);
                 }
                 if (notInGrid.size) {
                     parts.push(`ამ ცხრილში არ არის: ${shortList([...notInGrid])}.`);
@@ -1856,7 +1907,7 @@
                     return;
                 }
                 if (!/\.xlsx$/i.test(file.name)) {
-                    setStatus({ type: "error", text: `${file.name} არ არის .xlsx ფაილი.` });
+                    setStatus({ type: "error prominent", text: "გთხოვთ ატვირთოთ სწორი ფაილი" });
                     return;
                 }
                 if (file.size > 10 * 1024 * 1024) {
@@ -2010,7 +2061,7 @@
                     outside && `${outside} ცხრილის გარეთ`,
                 ].filter(Boolean);
 
-                let text = `ჩაისვა ${filled} უჯრა.`;
+                let text = `ჩაისვა ${filled} რაოდენობა.`;
                 if (skipped.length) text += ` გამოტოვდა: ${skipped.join(", ")}.`;
                 if (invalid) text += ` ${invalid} არასწორია - გაასწორეთ წითელი უჯრები.`;
 
@@ -2819,6 +2870,16 @@
                     return;
                 }
 
+                const overflows = totalOverflows();
+                if (
+                    overflows.length &&
+                    !window.confirm(
+                        `ჯამური ტევადობა გადაჭარბებულია:\n${overflows.join("\n")}\n\nმაინც დავაფიქსიროთ?`
+                    )
+                ) {
+                    return;
+                }
+
 
                 setSubmitting(true);
 
@@ -3121,15 +3182,17 @@
                 store
             ) {
 
-                const renderBadge = (label, value) => (
+                const renderBadge = (label, value, capacity, primary) => (
                     <div>
                         <span
-                            className={`capacity-value ${
+                            className={`capacity-value ${primary ? "primary" : ""} ${
                                 value === null
                                     ? "missing"
                                     : value < 0
                                         ? "negative"
-                                        : ""
+                                        : capacity && value < capacity * 0.1
+                                            ? "low"
+                                            : ""
                             }`}
                         >
                             {label}: {value === null ? "-" : value}
@@ -3171,8 +3234,8 @@
                         </div>
 
 
-                        {renderBadge("ჯამური", freeSpaceFor(store.id, "total_free_space"))}
-                        {!TOTAL_ONLY_GROUPS.includes(selectedBrand) && renderBadge("ბრენდი", freeSpaceFor(store.id))}
+                        {renderBadge("ჯამური", freeSpaceFor(store.id, "total_free_space"), capacityFor(store.id, "total_capacity"), true)}
+                        {!TOTAL_ONLY_GROUPS.includes(selectedBrand) && renderBadge("ბრენდი", freeSpaceFor(store.id), capacityFor(store.id))}
 
                     </th>
                 );

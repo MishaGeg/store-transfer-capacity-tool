@@ -72,6 +72,13 @@ configured capacity has unknown available space (`null`), rather than zero.
 
 Capacity warnings are advisory. A supply chain specialist can still submit a plan when space is low.
 
+The total is the main limit. Free brand space does not mean a store can take
+more footwear. In the planner, ჯამური is the bold badge, and ბრენდი sits
+under it as a guide. Both badges subtract the quantities typed but not yet
+saved in the selected group, and both turn amber below 10% of their capacity
+and red below zero. If saving would leave a receiving store's ჯამური below
+zero, the planner lists those stores and asks for confirmation before saving.
+
 ## Excel stock imports
 
 Upload an `.xlsx` workbook on `/import-stock`. The importer reads the active worksheet and uses the first row as a header. The request-size limit is 5 MiB, including upload overhead.

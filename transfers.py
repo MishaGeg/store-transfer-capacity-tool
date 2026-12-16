@@ -104,10 +104,13 @@ def transfer_options():
             destination = store_data(store)
             if capacity is not None:
                 destination["free_space"] = available_space(capacity)
+                destination["capacity"] = capacity.capacity
             else:
 
                 destination["free_space"] = None
+                destination["capacity"] = None
             destination["total_free_space"] = total_free_space(store, stock_by_store, inbound_by_store)
+            destination["total_capacity"] = store.total_capacity
             destinations.append(destination)
 
     return jsonify({"sources": sources, "destinations": destinations})

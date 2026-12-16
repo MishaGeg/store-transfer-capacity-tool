@@ -29,7 +29,7 @@ other groups return HTTP 403.
 | POST | `/login` | Sign in with `username` and `password` |
 | POST | `/logout` | End the login session |
 | GET | `/stores` | List stores and warehouses |
-| GET | `/transfer-options?brand_group=ECCO%20ADULTS` | Get eligible locations and destination free space |
+| GET | `/transfer-options?brand_group=ECCO%20ADULTS` | Get eligible locations; each destination has `free_space`, `capacity`, `total_free_space` and `total_capacity` |
 | GET | `/transfers` | List planned transfers from the last five days |
 | POST | `/transfers` | Submit a batch of planned transfers |
 | DELETE | `/transfers/<id>` | Permanently delete a planned transfer |
