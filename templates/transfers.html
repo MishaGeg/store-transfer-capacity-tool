@@ -258,6 +258,17 @@
             color: var(--text-muted);
         }
 
+        .status.prominent {
+            margin: .5rem 0 .75rem;
+            padding: .6rem;
+            text-align: center;
+            font-size: 15px;
+            font-weight: 700;
+            background: #fdecec;
+            border: 1px solid var(--danger);
+            border-radius: 8px;
+        }
+
         .submit-errors {
             margin: 0 0 .75rem;
             padding: .65rem .75rem;
@@ -636,6 +647,15 @@
         const BRANDS_BY_SEGMENT = JSON.parse(
             document.getElementById("root").dataset.brandsBySegment
         );
+        const STEP_LABELS = {
+            file: "ფაილი",
+            paste: "ჩასმა",
+            edit: "რედაქტირება",
+            clear: "გასუფთავება",
+            delete: "წაშლა",
+            "row delete": "რიგის წაშლა",
+            submit: "დაფიქსირება"
+        };
         const ALL_BRANDS = [...new Set(Object.values(BRANDS_BY_SEGMENT).flat())].sort();
         const SEGMENT_LABELS = { ADULTS: "Adults", KIDS: "Kids" };
 
@@ -729,7 +749,7 @@
             if (!/^\d+$/.test(text)) {
                 return {
                     value: text,
-                    error: "Whole number only"
+                    error: "მხოლოდ მთელი რიცხვი"
                 };
             }
 
@@ -738,14 +758,14 @@
             if (!Number.isSafeInteger(number) || number > 2147483647) {
                 return {
                     value: text,
-                    error: "Number is too large"
+                    error: "რიცხვი ძალიან დიდია"
                 };
             }
 
             if (number <= 0) {
                 return {
                     value: text,
-                    error: "Must be greater than 0"
+                    error: "უნდა იყოს 0-ზე მეტი"
                 };
             }
 
@@ -786,7 +806,7 @@
 
             for (const part of parts) {
                 if (part === "") {
-                    return { ...noChange, value: compact, error: "Number missing around +" };
+                    return { ...noChange, value: compact, error: "+ ნიშანთან რიცხვი აკლია" };
                 }
                 const parsed = validateQuantity(part);
                 if (parsed.error) {
@@ -867,7 +887,7 @@
 
             if (response.status === 401) {
                 window.location.href = "/login";
-                throw new Error("Not authenticated");
+                throw new Error("საჭიროა ხელახლა შესვლა");
             }
 
             let data = null;
@@ -879,12 +899,12 @@
 
                 if (!response.ok) {
                     throw new Error(
-                        `Request failed: ${response.status}`
+                        `მოთხოვნა ვერ შესრულდა: ${response.status}`
                     );
                 }
 
                 throw new Error(
-                    "Server returned an invalid response."
+                    "სერვერმა არასწორი პასუხი დააბრუნა."
                 );
             }
 
@@ -905,14 +925,14 @@
                             .map(
                                 item =>
                                     item?.error ||
-                                    "Request error"
+                                    "მოთხოვნის შეცდომა"
                             )
                             .join(", ")
                     );
                 }
 
                 throw new Error(
-                    `Request failed: ${response.status}`
+                    `მოთხოვნა ვერ შესრულდა: ${response.status}`
                 );
             }
 
@@ -1296,7 +1316,7 @@
                         apiFetch("/transfers")
                     ]);
                     if (!Array.isArray(data?.sources) || !Array.isArray(data?.destinations)) {
-                        throw new Error("Invalid transfer options response.");
+                        throw new Error("სერვერმა არასწორი პასუხი დააბრუნა.");
                     }
                     if (optionsRequest.current === request) {
                         if (Array.isArray(transfersData)) {
@@ -1584,8 +1604,8 @@
                     return "";
                 }
                 return now
-                    ? `Changed by someone else, now ${now}. Retype.`
-                    : "Changed by someone else. Retype.";
+                    ? `სხვამ შეცვალა, ახლა არის ${now}. ხელახლა შეიყვანეთ.`
+                    : "სხვამ შეცვალა. ხელახლა შეიყვანეთ.";
             }
 
             function parseCell(key, value) {
@@ -1751,13 +1771,13 @@
 
                     const source = storeByCode.get(sheet.sourceCode);
                     if (!source) {
-                        problems.push(`sheet ${sheet.sheetName}: unknown source ${sheet.sourceCode}`);
+                        problems.push(`ფურცელი ${sheet.sheetName}: უცნობი წყარო ${sheet.sourceCode}`);
                         continue;
                     }
 
                     const fromId = Number(source.id);
                     if (!visibleStores.some(store => Number(store.id) === fromId)) {
-                        problems.push(`${source.name} has no ${selectedBrand} stock, so it is not a row in this grid`);
+                        problems.push(`${source.name}-ში ${selectedBrand}-ის ნაშთი არ არის, ამიტომ ამ ცხრილში არ ჩანს`);
                         continue;
                     }
 
@@ -1809,32 +1829,34 @@
                         ? `${items.slice(0, 5).join(", ")} and ${items.length - 5} more`
                         : items.join(", ");
 
+                if (!sheets.length) {
+                    setStatus({ type: "error prominent", text: "გთხოვთ ატვირთოთ სწორი ფაილი" });
+                    return;
+                }
+
                 const parts = [];
                 if (filledCells) {
                     parts.push(
-                        `File: ${filledPairs} pairs in ${filledCells} cell(s) from ${sources.join(", ")}` +
-                        (addedToSaved ? `, ${addedToSaved} added to saved transfers as +N` : "") +
-                        ". Check and press Enter to submit."
+                        `ფაილი: ${filledPairs} წყვილი ${filledCells} უჯრაში (${sources.join(", ")})` +
+                        (addedToSaved ? `, ${addedToSaved} დაემატა შენახულ ტრანსფერებს +N-ად` : "") +
+                        ". შეამოწმეთ და დასაფიქსირებლად დააჭირეთ Enter-ს."
                     );
                 } else {
-                    parts.push("File: nothing was filled in.");
+                    parts.push("ფაილიდან არაფერი შეივსო.");
                 }
                 if (replacedDrafts) {
-                    parts.push(`Replaced ${replacedDrafts} typed draft(s).`);
+                    parts.push(`ჩანაცვლდა ${replacedDrafts} აკრეფილი რაოდენობა.`);
                 }
                 if (unusable) {
-                    parts.push(`${unusable} store cell(s) were not whole numbers and were left out, so totals may be short.`);
+                    parts.push(`${unusable} უჯრა არ იყო მთელი რიცხვი და გამოტოვდა, ამიტომ ჯამი შეიძლება ნაკლები იყოს.`);
                 }
                 if (notInGrid.size) {
-                    parts.push(`Not in this grid: ${shortList([...notInGrid])}.`);
+                    parts.push(`ამ ცხრილში არ არის: ${shortList([...notInGrid])}.`);
                 }
                 if (unknownCodes.size) {
-                    parts.push(`Codes the app does not know: ${shortList([...unknownCodes])}.`);
+                    parts.push(`უცნობი კოდები: ${shortList([...unknownCodes])}.`);
                 }
                 parts.push(...problems.map(problem => `${problem}.`));
-                if (!sheets.length) {
-                    parts.push("No sheet with a Transfer-From column was found.");
-                }
 
                 setStatus({
                     type: filledCells && !problems.length && !unusable ? "info" : "error",
@@ -1847,15 +1869,15 @@
                     return;
                 }
                 if (currentOptionsResult?.status !== "ready") {
-                    setStatus({ type: "error", text: "Wait for the grid to load, then drop the file again." });
+                    setStatus({ type: "error", text: "დაელოდეთ ცხრილის ჩატვირთვას და ფაილი თავიდან ატვირთეთ." });
                     return;
                 }
                 if (!/\.xlsx$/i.test(file.name)) {
-                    setStatus({ type: "error", text: `${file.name} is not an .xlsx file.` });
+                    setStatus({ type: "error", text: `${file.name} არ არის .xlsx ფაილი.` });
                     return;
                 }
                 if (file.size > 10 * 1024 * 1024) {
-                    setStatus({ type: "error", text: `${file.name} is larger than 10 MB.` });
+                    setStatus({ type: "error", text: `${file.name} 10 MB-ზე დიდია.` });
                     return;
                 }
 
@@ -1863,7 +1885,7 @@
                     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
                     applyReplenishment(readReplenishment(workbook));
                 } catch (_) {
-                    setStatus({ type: "error", text: `Could not read ${file.name}.` });
+                    setStatus({ type: "error", text: `${file.name} ვერ წაიკითხა.` });
                 }
             }
 
@@ -2000,14 +2022,14 @@
                 });
 
                 const skipped = [
-                    sameStore && `${sameStore} same store`,
-                    locked && `${locked} active transfer`,
-                    outside && `${outside} outside grid`,
+                    sameStore && `${sameStore} იგივე მაღაზია`,
+                    locked && `${locked} აქტიური ტრანსფერი`,
+                    outside && `${outside} ცხრილის გარეთ`,
                 ].filter(Boolean);
 
-                let text = `Pasted ${filled} cell(s).`;
-                if (skipped.length) text += ` Skipped: ${skipped.join(", ")}.`;
-                if (invalid) text += ` ${invalid} invalid - fix the red cells.`;
+                let text = `ჩაისვა ${filled} უჯრა.`;
+                if (skipped.length) text += ` გამოტოვდა: ${skipped.join(", ")}.`;
+                if (invalid) text += ` ${invalid} არასწორია - გაასწორეთ წითელი უჯრები.`;
 
                 setStatus({ type: invalid ? "error" : "info", text });
             }
@@ -2248,11 +2270,11 @@
 
                 if (toDelete.length || toCreate.length) {
                     const actions = [
-                        toDelete.length && `delete ${toDelete.length}`,
-                        toCreate.length && `re-create ${toCreate.length}`
-                    ].filter(Boolean).join(" and ");
+                        toDelete.length && `წაიშლება ${toDelete.length}`,
+                        toCreate.length && `აღდგება ${toCreate.length}`
+                    ].filter(Boolean).join(" და ");
 
-                    if (!window.confirm(`${entry.label}: ${actions} saved transfer(s)?`)) {
+                    if (!window.confirm(`${stepLabel(entry.label)}: ${actions} შენახული ტრანსფერი. გავაგრძელოთ?`)) {
                         return null;
                     }
                 }
@@ -2274,13 +2296,17 @@
                 return inverse;
             }
 
+            function stepLabel(label) {
+                return STEP_LABELS[label] ?? label;
+            }
+
             async function stepHistory(from, to, word) {
                 const history = historyFor(draftKey);
                 const entry = history[from].pop();
                 lastEditKeyRef.current = null;
 
                 if (!entry) {
-                    setStatus({ type: "info", text: `Nothing to ${word.toLowerCase()}.` });
+                    setStatus({ type: "info", text: from === "undo" ? "გასაუქმებელი არაფერია." : "დასაბრუნებელი არაფერია." });
                     return;
                 }
 
@@ -2294,8 +2320,8 @@
                     history[to].push(inverse);
                     setStatus(
                         inverse.complete
-                            ? { type: "info", text: `${word}: ${entry.label}.` }
-                            : { type: "error", text: `${word}: ${entry.label} - some transfers failed. Reload to check.` }
+                            ? { type: "info", text: `${word}: ${stepLabel(entry.label)}.` }
+                            : { type: "error", text: `${word}: ${stepLabel(entry.label)} - ზოგი ტრანსფერი ვერ შესრულდა. შესამოწმებლად გადატვირთეთ გვერდი.` }
                     );
                 } finally {
                     busyRef.current = false;
@@ -2339,9 +2365,9 @@
                 }
 
                 if (isUndo) {
-                    stepHistory("undo", "redo", "Undone");
+                    stepHistory("undo", "redo", "გაუქმდა");
                 } else {
-                    stepHistory("redo", "undo", "Redone");
+                    stepHistory("redo", "undo", "დაბრუნდა");
                 }
             };
 
@@ -2361,8 +2387,8 @@
                 const saved = gridTransfers();
 
                 const message = saved.length
-                    ? `Delete all ${saved.length} saved transfer(s) for ${selectedBrand} ${selectedSegment} and clear unsaved quantities?`
-                    : "Clear all unsaved quantities for this brand?";
+                    ? `წაიშალოს ${selectedBrand} ${selectedSegment}-ის ${saved.length} შენახული ტრანსფერი და გასუფთავდეს შეუნახავი რაოდენობები?`
+                    : "გასუფთავდეს ამ ბრენდის ყველა შეუნახავი რაოდენობა?";
 
                 if (!window.confirm(message)) {
                     return;
@@ -2385,7 +2411,7 @@
                         pushStep({ label: "clear", ...before });
                     }
                 } else {
-                    setStatus({ type: "info", text: "Unsaved quantities cleared." });
+                    setStatus({ type: "info", text: "შეუნახავი რაოდენობები გასუფთავდა." });
                 }
             }
 
@@ -2406,7 +2432,7 @@
                 try {
                     deleted = await deleteTransfersInList(saved);
                 } catch (error) {
-                    setStatus({ type: "error", text: `Delete failed: ${error.message}` });
+                    setStatus({ type: "error", text: `წაშლა ვერ მოხერხდა: ${error.message}` });
                 } finally {
                     clearDraft(fromId, toId);
                     recordSavedChange("delete", before, [], deleted);
@@ -2423,7 +2449,7 @@
 
                 setStatus({
                     type: "info",
-                    text: "Deleting transfer..."
+                    text: "ტრანსფერი იშლება..."
                 });
 
 
@@ -2469,7 +2495,7 @@
 
                     setStatus({
                         type: "success",
-                        text: "Transfer deleted."
+                        text: "ტრანსფერი წაიშალა."
                     });
 
                 }
@@ -2478,7 +2504,7 @@
                     setStatus({
                         type: "error",
                         text:
-                            `Delete failed: ${error.message}`
+                            `წაშლა ვერ მოხერხდა: ${error.message}`
                     });
                 }
             }
@@ -2511,7 +2537,7 @@
                     setStatus({
                         type: "info",
                         text:
-                            "No active transfers in this row."
+                            "ამ რიგში აქტიური ტრანსფერი არ არის."
                     });
 
                     return;
@@ -2520,7 +2546,7 @@
 
                 const confirmed =
                     window.confirm(
-                        `Delete all ${rowTransfers.length} active transfer(s) from this row?`
+                        `წაიშალოს ამ რიგის ${rowTransfers.length} აქტიური ტრანსფერი?`
                     );
 
 
@@ -2539,7 +2565,7 @@
                 setStatus({
                     type: "info",
                     text:
-                        "Deleting transfers..."
+                        "ტრანსფერები იშლება..."
                 });
 
 
@@ -2640,7 +2666,7 @@
                     setStatus({
                         type: "success",
                         text:
-                            `${deletedIds.length} transfer(s) deleted.`
+                            `წაიშალა ${deletedIds.length} ტრანსფერი`
                     });
                 }
 
@@ -2796,7 +2822,7 @@
                     setStatus({
                         type: "error",
                         text:
-                            "Fix the highlighted quantities before submitting."
+                            "დაფიქსირებამდე გაასწორეთ მონიშნული რაოდენობები."
                     });
 
                     return;
@@ -2808,7 +2834,7 @@
                     setStatus({
                         type: "info",
                         text:
-                            "There are no new transfers to submit."
+                            "დასაფიქსირებელი ახალი ტრანსფერი არ არის."
                     });
 
                     return;
@@ -2822,7 +2848,7 @@
                 setStatus({
                     type: "info",
                     text:
-                        "Submitting transfers..."
+                        "ტრანსფერები ფიქსირდება..."
                 });
 
                 let removedTransfers = [];
@@ -2851,7 +2877,7 @@
                         recordSavedChange("submit", before, [], removedTransfers);
                         setStatus({
                             type: "error",
-                            text: `${removedIds.length} removed, ${removals.length - removedIds.length} failed. Nothing was submitted - try again.`
+                            text: `წაიშალა ${removedIds.length}, ვერ წაიშალა ${removals.length - removedIds.length}. არაფერი დაფიქსირდა - სცადეთ თავიდან.`
                         });
                         return;
                     }
@@ -2955,8 +2981,8 @@
 
 
                     const done = [
-                        createdTransfers.length && `${createdTransfers.length} transfer(s) submitted`,
-                        removedIds.length && `${removedIds.length} removed`
+                        createdTransfers.length && `დაფიქსირდა ${createdTransfers.length} ტრანსფერი`,
+                        removedIds.length && `წაიშალა ${removedIds.length}`
                     ].filter(Boolean).join(", ");
 
                     if (backendErrors.length) {
@@ -2964,8 +2990,8 @@
                         setStatus({
                             type: "error",
                             text: done
-                                ? `${done}, ${backendErrors.length} rejected - see below.`
-                                : `All rows rejected - see below.`
+                                ? `${done}, უარყოფილია ${backendErrors.length} - იხილეთ ქვემოთ.`
+                                : `ყველა რიგი უარყოფილია - იხილეთ ქვემოთ.`
                         });
 
                     }
@@ -2990,7 +3016,7 @@
                     setStatus({
                         type: "error",
                         text:
-                            `Submit failed: ${error.message}`
+                            `დაფიქსირება ვერ მოხერხდა: ${error.message}`
                     });
 
                     recordSavedChange("submit", before, [], removedTransfers);
@@ -3062,7 +3088,7 @@
                 setDragOverStoreId(null);
                 setStatus({
                     type: "success",
-                    text: "Store order saved."
+                    text: "მაღაზიების რიგი შენახულია."
                 });
             }
 
@@ -3159,7 +3185,7 @@
                             handleStoreDrop(event, store.id)
                         }
                         onDragEnd={handleStoreDragEnd}
-                        title={`Drag ${store.name} to reorder stores`}
+                        title={`გადაათრიეთ ${store.name} მაღაზიების რიგის შესაცვლელად`}
                     >
 
                         <div className="store-label">
@@ -3205,7 +3231,7 @@
                         <td
                             key={toId}
                             className="diagonal"
-                            aria-label="Same store"
+                            aria-label="იგივე მაღაზია"
                         >
                             -
                         </td>
@@ -3258,7 +3284,7 @@
                     ? savedTransfers
                         .map(t => `${t.quantity} (${t.submitted_at})`)
                         .join("\n") +
-                      `\nTotal: ${total}\nEdit and press Enter: +N adds, erasing a number removes it. Delete, or erasing all the text, deletes the cell's transfers at once (Ctrl+Z restores them).`
+                      `\nჯამი: ${total}\nშეცვალეთ და დააჭირეთ Enter-ს: +N ამატებს, რიცხვის წაშლა მას აუქმებს. Delete ან მთელი ტექსტის წაშლა უჯრის ყველა ტრანსფერს ერთად შლის (Ctrl+Z აღადგენს).`
                     : "";
 
                 const isCleared = value === CLEARED_CELL;
@@ -3349,14 +3375,14 @@
 
                             aria-label={
                                 savedTransfers
-                                    ? `Transfers from ${fromStore.name} to ${toStore.name}, total ${total}`
-                                    : `Transfer from ${fromStore.name} to ${toStore.name}`
+                                    ? `ტრანსფერები ${fromStore.name}-დან ${toStore.name}-ში, ჯამი ${total}`
+                                    : `ტრანსფერი ${fromStore.name}-დან ${toStore.name}-ში`
                             }
 
                             title={
                                 error ||
                                 savedTitle ||
-                                "Enter quantity"
+                                "შეიყვანეთ რაოდენობა"
                             }
                         />
                 );
@@ -3369,8 +3395,8 @@
                                 <button
                                     type="button"
                                     className="delete-btn"
-                                    title={`Delete the last transfer in this cell (${lastTransfer.quantity})`}
-                                    aria-label="Delete the last transfer in this cell"
+                                    title={`უჯრის ბოლო ტრანსფერის წაშლა (${lastTransfer.quantity})`}
+                                    aria-label="უჯრის ბოლო ტრანსფერის წაშლა"
                                     onClick={() => deleteTransfer(lastTransfer)}
                                 >
                                     ×
@@ -3485,7 +3511,7 @@
                                     {!brands.length && (
 
                                         <option value="">
-                                            No brands
+                                            ბრენდი არ არის
                                         </option>
 
                                     )}
@@ -3542,7 +3568,7 @@
                                     className="action-btn"
                                     disabled={currentOptionsResult?.status !== "ready"}
                                     onClick={() => fileInputRef.current?.click()}
-                                    title="Fill the open grid from a NAV replenishment file (.xlsx). You can also drag the file onto the page."
+                                    title="ცხრილის შევსება NAV-ის replenishment ფაილიდან (.xlsx). ფაილის გვერდზე გადმოთრევაც შეიძლება."
                                 >
                                     Replenishment_WH ატვირთვა
                                 </button>
@@ -3562,7 +3588,7 @@
 
                                     {
                                         submitting
-                                            ? "Submitting..."
+                                            ? "ფიქსირდება..."
                                             : "ტრანსფერების დაფიქსირება"
                                     }
 
@@ -3607,7 +3633,7 @@
 
                             <div className="submit-errors-title">
                                 {
-                                    `${lastSubmitErrors.length} row(s) rejected by the server`
+                                    `სერვერმა უარყო ${lastSubmitErrors.length} რიგი`
                                 }
                             </div>
 
@@ -3618,7 +3644,7 @@
 
                                         <li key={index}>
                                             {
-                                                `Row ${err.index}: ${err.error}`
+                                                `რიგი ${err.index}: ${err.error}`
                                             }
                                         </li>
 
@@ -3651,7 +3677,7 @@
                         <div className="matrix-card">
 
                             <div className="empty-state">
-                                No brand data available.
+                                ბრენდის მონაცემები არ არის.
                             </div>
 
                         </div>
@@ -3682,7 +3708,7 @@
                         <div className="matrix-card">
 
                             <div className="empty-state">
-                                No eligible source or destination stores for {selectedBrand}.
+                                {selectedBrand}-ისთვის შესაბამისი წყარო ან მიმღები მაღაზია არ არის.
                             </div>
 
                         </div>
@@ -3726,7 +3752,7 @@
                                                         (!hasDrafts && !hasDraftErrors && !gridTransfers().length)
                                                     }
                                                     onClick={clearGrid}
-                                                    title="Delete all saved transfers in this grid and clear unsaved quantities"
+                                                    title="ცხრილის ყველა შენახული ტრანსფერის წაშლა და შეუნახავი რაოდენობების გასუფთავება"
                                                 >
                                                     გასუფთავება
                                                 </button>
@@ -3783,7 +3809,7 @@
                                                                 handleStoreDragStart(event, fromStore.id)
                                                             }
                                                             onDragEnd={handleStoreDragEnd}
-                                                            title="Drag to reorder stores"
+                                                            title="გადაათრიეთ მაღაზიების რიგის შესაცვლელად"
                                                         >
 
                                                             <div
@@ -3839,8 +3865,8 @@
 
                                                                 title={
                                                                     count
-                                                                        ? `Delete all ${count} active transfer(s) in this row`
-                                                                        : "No active transfers in this row"
+                                                                        ? `რიგის ${count} აქტიური ტრანსფერის წაშლა`
+                                                                        : "ამ რიგში აქტიური ტრანსფერი არ არის"
                                                                 }
                                                             >
                                                                 ტრანსფერის წაშლა
@@ -3848,7 +3874,7 @@
 
 
                                                             <span className="row-count">
-                                                                {count} active
+                                                                {count} აქტიური
                                                             </span>
 
                                                         </td>
