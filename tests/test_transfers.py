@@ -11,16 +11,18 @@ def test_create_transfer_empty_list(logged_in_client):
     assert response.status_code == 400
     assert response.get_json() == {"created": [], "errors": []}
 
-def test_transfer_rejects_missing_or_invalid_segment(logged_in_client):
-    missing = logged_in_client.post("/transfers", json={"transfers": [{"brand": "ECCO", "quantity": 1, "from_store_id": 1, "to_store_id": 2}]})
-    invalid = logged_in_client.post("/transfers", json={"transfers": [{"brand": "ECCO", "segment": "BABIES", "quantity": 1, "from_store_id": 1, "to_store_id": 2}]})
+def test_transfer_rejects_missing_brand_group(logged_in_client):
+    missing = logged_in_client.post("/transfers", json={"transfers": [{"quantity": 1, "from_store_id": 1, "to_store_id": 2}]})
+    old_shape = logged_in_client.post("/transfers", json={"transfers": [{"brand": "ECCO", "segment": "ADULTS", "quantity": 1, "from_store_id": 1, "to_store_id": 2}]})
     assert missing.status_code == 400
-    assert invalid.status_code == 400
+    assert missing.get_json()["errors"] == [{"index": 0, "error": "missing data"}]
+    assert old_shape.status_code == 400
+    assert old_shape.get_json()["errors"] == [{"index": 0, "error": "missing data"}]
 
 def test_create_transfer_missing_quantity(logged_in_client):
     response = logged_in_client.post(
         "/transfers",
-        json={"transfers": [{"brand": "NIKE"}]}
+        json={"transfers": [{"brand_group": "STUDIO"}]}
     )
 
     assert response.status_code == 400
@@ -35,10 +37,10 @@ def test_mixed_payload_returns_207_and_saves_valid_row(logged_in_client):
     response = logged_in_client.post(
             "/transfers",
             json={"transfers": [{
-                "brand": "ECCO", "segment": "ADULTS", "quantity": 120, "from_store_id": from_store.id, "to_store_id": to_store.id
+                "brand_group": "ECCO ADULTS", "quantity": 120, "from_store_id": from_store.id, "to_store_id": to_store.id
             },
             {
-                "brand": "ECCO", "segment": "ADULTS", "from_store_id": from_store.id, "to_store_id": to_store.id
+                "brand_group": "ECCO ADULTS", "from_store_id": from_store.id, "to_store_id": to_store.id
             }]}
         )
     assert response.status_code == 207
@@ -51,31 +53,31 @@ def test_mixed_payload_returns_207_and_saves_valid_row(logged_in_client):
 def test_transfer_rejects_boolean_quantity(logged_in_client):
     response = logged_in_client.post(
         "/transfers",
-            json={"transfers": [{"brand": "ECCO", "segment": "ADULTS", "quantity": True, "from_store_id": 1, "to_store_id": 2}]},
+            json={"transfers": [{"brand_group": "ECCO ADULTS", "quantity": True, "from_store_id": 1, "to_store_id": 2}]},
     )
 
     assert response.status_code == 400
     assert response.get_json()["errors"] == [{"index": 0, "error": "quantity must be an integer"}]
 
 
-def test_transfer_rejects_invalid_brand_segment_combinations(logged_in_client):
+def test_transfer_rejects_unknown_brand_groups(logged_in_client):
     source = Store(name="source", type="store")
     destination = Store(name="destination", type="store")
     db.session.add_all([source, destination])
     db.session.commit()
 
     response = logged_in_client.post("/transfers", json={"transfers": [
-        {"brand": "BATA", "segment": "KIDS", "quantity": 1, "from_store_id": source.id, "to_store_id": destination.id},
-        {"brand": "BAMB", "segment": "ADULTS", "quantity": 1, "from_store_id": source.id, "to_store_id": destination.id},
-        {"brand": "STUDIO", "segment": "KIDS", "quantity": 1, "from_store_id": source.id, "to_store_id": destination.id},
+        {"brand_group": "BATA", "quantity": 1, "from_store_id": source.id, "to_store_id": destination.id},
+        {"brand_group": "ECCOGEOXSTUDIO", "quantity": 1, "from_store_id": source.id, "to_store_id": destination.id},
+        {"brand_group": "studio", "quantity": 1, "from_store_id": source.id, "to_store_id": destination.id},
     ]})
 
     assert response.status_code == 400
     assert response.get_json()["created"] == []
     assert response.get_json()["errors"] == [
-        {"index": 0, "error": "invalid brand/segment combination"},
-        {"index": 1, "error": "invalid brand/segment combination"},
-        {"index": 2, "error": "invalid brand/segment combination"},
+        {"index": 0, "error": "invalid brand group"},
+        {"index": 1, "error": "invalid brand group"},
+        {"index": 2, "error": "invalid brand group"},
     ]
 
 
@@ -86,7 +88,7 @@ def test_transfer_list_and_delete_lifecycle(logged_in_client):
     db.session.commit()
 
     created = logged_in_client.post("/transfers", json={"transfers": [{
-            "brand": "GEOX", "segment": "ADULTS", "quantity": 12, "from_store_id": source.id, "to_store_id": destination.id,
+            "brand_group": "GEOX ADULTS", "quantity": 12, "from_store_id": source.id, "to_store_id": destination.id,
     }]})
     
     assert created.status_code == 201
@@ -124,8 +126,7 @@ def test_transfer_lists_only_return_recent_plans(logged_in_client, monkeypatch, 
         PlannedTransfer(
             from_store_id=source.id,
             to_store_id=destination.id,
-            brand="ECCO",
-            segment="ADULTS",
+            brand_group="ECCO ADULTS",
             quantity=1,
             submitted_at=submitted_at,
         )
@@ -146,18 +147,18 @@ def test_transfer_lists_only_return_recent_plans(logged_in_client, monkeypatch, 
     assert PlannedTransfer.query.count() == 4
 
 
-@pytest.mark.parametrize("brand", [None, [], {}, 123, True])
+@pytest.mark.parametrize("brand_group", [None, [], {}, 123, True])
 @pytest.mark.parametrize("mixed", [False, True])
-def test_transfer_rejects_non_string_brand_and_preserves_valid_rows(logged_in_client, brand, mixed):
+def test_transfer_rejects_non_string_brand_group_and_preserves_valid_rows(logged_in_client, brand_group, mixed):
     source = Store(name="Brand validation source", type="store")
     destination = Store(name="Brand validation destination", type="warehouse")
     db.session.add_all([source, destination])
     db.session.commit()
     valid = {
-        "brand": "ECCO", "segment": "ADULTS", "quantity": 2,
+        "brand_group": "ECCO ADULTS", "quantity": 2,
         "from_store_id": source.id, "to_store_id": destination.id,
     }
-    invalid = {**valid, "brand": brand}
+    invalid = {**valid, "brand_group": brand_group}
     rows = [valid, invalid] if mixed else [invalid]
 
     response = logged_in_client.post("/transfers", json={"transfers": rows})
@@ -165,9 +166,9 @@ def test_transfer_rejects_non_string_brand_and_preserves_valid_rows(logged_in_cl
     assert response.status_code == (207 if mixed else 400)
     payload = response.get_json()
     assert payload["errors"] == [{
-        "index": 1 if mixed else 0, "error": "brand must be a string",
+        "index": 1 if mixed else 0, "error": "invalid brand group",
     }]
     assert len(payload["created"]) == (1 if mixed else 0)
     assert PlannedTransfer.query.count() == (1 if mixed else 0)
     if mixed:
-        assert PlannedTransfer.query.one().brand == "ECCO"
+        assert PlannedTransfer.query.one().brand_group == "ECCO ADULTS"

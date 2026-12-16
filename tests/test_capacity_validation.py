@@ -11,10 +11,10 @@ def capacity_target(logged_in_client, request):
     db.session.flush()
     if request.param is not None:
         db.session.add(BrandCapacity(
-            store_id=store.id, brand="ECCO", segment="ADULTS", capacity=request.param,
+            store_id=store.id, brand_group="ECCO ADULTS", capacity=request.param,
         ))
     db.session.commit()
-    return logged_in_client, f"/capacities/{store.id}/ECCO/ADULTS", request.param
+    return logged_in_client, f"/capacities/{store.id}/ECCO%20ADULTS", request.param
 
 
 @pytest.mark.parametrize("payload", [
@@ -51,7 +51,7 @@ def test_capacity_accepts_zero_and_positive_integers(capacity_target, value):
     client, url, _ = capacity_target
     response = client.put(url, json={"capacity": value})
     assert response.status_code == 200
-    assert response.get_json() == {"brand": "ECCO", "segment": "ADULTS", "capacity": value}
+    assert response.get_json() == {"brand_group": "ECCO ADULTS", "capacity": value}
     assert BrandCapacity.query.one().capacity == value
 
 

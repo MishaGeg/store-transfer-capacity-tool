@@ -49,7 +49,7 @@ def login(client):
     ("POST", "/logout"),
     ("POST", "/transfers"),
     ("DELETE", "/transfers/1"),
-    ("PUT", "/capacities/1/ECCO/ADULTS"),
+    ("PUT", "/capacities/1/ECCO%20ADULTS"),
     ("POST", "/import-stock"),
 ])
 @pytest.mark.parametrize("token", [None, "invalid-token"])
@@ -141,7 +141,7 @@ def test_valid_tokens_allow_upload_capacity_transfer_and_deletion(csrf_client):
     assert StockSnapshot.query.one().quantity == 10
 
     response = send(
-        csrf_client, "PUT", f"/capacities/{destination.id}/ECCO/ADULTS",
+        csrf_client, "PUT", f"/capacities/{destination.id}/ECCO%20ADULTS",
         headers={"X-CSRFToken": page_token(csrf_client, "/edit-capacities")},
         json={"capacity": 100},
     )
@@ -153,7 +153,7 @@ def test_valid_tokens_allow_upload_capacity_transfer_and_deletion(csrf_client):
         csrf_client, "POST", "/transfers", headers={"X-CSRFToken": token},
         json={"transfers": [{
             "from_store_id": source.id, "to_store_id": destination.id,
-            "brand": "ECCO", "segment": "ADULTS", "quantity": 2,
+            "brand_group": "ECCO ADULTS", "quantity": 2,
         }]},
     )
     assert response.status_code == 201

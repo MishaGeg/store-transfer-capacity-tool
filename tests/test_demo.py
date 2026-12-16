@@ -45,11 +45,11 @@ def test_sample_workbook_supports_the_readme_demo(logged_in_client):
     source = stores[source_name]
     destination = stores[destination_name]
     response = logged_in_client.put(
-        f"/capacities/{destination.id}/ECCO/ADULTS", json={"capacity": 100}
+        f"/capacities/{destination.id}/ECCO%20ADULTS", json={"capacity": 100}
     )
     assert response.status_code == 200
 
-    options_url = "/transfer-options?brand=ECCO&segment=ADULTS"
+    options_url = "/transfer-options?brand_group=ECCO%20ADULTS"
     response = logged_in_client.get(options_url)
     assert response.status_code == 200
     options = response.get_json()
@@ -60,7 +60,7 @@ def test_sample_workbook_supports_the_readme_demo(logged_in_client):
     ) == 90
 
     response = logged_in_client.post("/transfers", json={"transfers": [{
-        "brand": "ECCO", "segment": "ADULTS", "quantity": 5,
+        "brand_group": "ECCO ADULTS", "quantity": 5,
         "from_store_id": source.id, "to_store_id": destination.id,
     }]})
     assert response.status_code == 201

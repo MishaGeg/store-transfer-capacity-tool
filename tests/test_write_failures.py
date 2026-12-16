@@ -26,11 +26,11 @@ def stores(logged_in_client):
 def test_failed_transfer_batch_rolls_back_all_rows(logged_in_client, stores, monkeypatch, mixed, caplog):
     source, destination = stores
     rows = [{
-        "brand": brand, "segment": "ADULTS", "quantity": 2,
+        "brand_group": brand_group, "quantity": 2,
         "from_store_id": source.id, "to_store_id": destination.id,
-    } for brand in ("ECCO", "GEOX")]
+    } for brand_group in ("ECCO ADULTS", "GEOX ADULTS")]
     if mixed:
-        rows.append({"brand": "ECCO"})
+        rows.append({"brand_group": "ECCO ADULTS"})
 
     with monkeypatch.context() as patch:
         patch.setattr(db.session, "commit", fail_commit)
@@ -51,7 +51,7 @@ def test_failed_transfer_batch_rolls_back_all_rows(logged_in_client, stores, mon
 def test_failed_transfer_deletion_preserves_row_and_allows_retry(logged_in_client, stores, monkeypatch, caplog):
     source, destination = stores
     transfer = PlannedTransfer(
-        brand="ECCO", segment="ADULTS", quantity=2,
+        brand_group="ECCO ADULTS", quantity=2,
         from_store_id=source.id, to_store_id=destination.id,
     )
     db.session.add(transfer)

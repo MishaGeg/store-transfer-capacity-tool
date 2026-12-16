@@ -12,7 +12,7 @@ def transfer_request(logged_in_client):
     db.session.add_all([source, destination])
     db.session.commit()
     return logged_in_client, {
-        "brand": "ECCO", "segment": "ADULTS", "quantity": 2,
+        "brand_group": "ECCO ADULTS", "quantity": 2,
         "from_store_id": source.id, "to_store_id": destination.id,
     }
 
@@ -32,7 +32,7 @@ INVALID_TRANSFER_FIELDS = [
     ("quantity", value, "quantity must be between 1 and 2147483647")
     for value in (-1, 0, 2_147_483_648)
 ] + [
-    ("segment", value, "segment must be ADULTS or KIDS")
+    ("brand_group", value, "invalid brand group")
     for value in (None, [], {}, True, 123, "BAD")
 ]
 
@@ -82,7 +82,7 @@ def test_largest_database_quantity_is_accepted(transfer_request):
 @pytest.mark.parametrize("store_id", [0, 2_147_483_648, 10**100])
 def test_out_of_range_path_ids_return_not_found(logged_in_client, store_id):
     capacity = logged_in_client.put(
-        f"/capacities/{store_id}/ECCO/ADULTS", json={"capacity": 1},
+        f"/capacities/{store_id}/ECCO%20ADULTS", json={"capacity": 1},
     )
     deletion = logged_in_client.delete(f"/transfers/{store_id}")
     assert capacity.status_code == 404
@@ -94,7 +94,7 @@ def test_capacity_database_range_is_checked(logged_in_client):
     store = Store(name="Integer range store", type="store")
     db.session.add(store)
     db.session.commit()
-    url = f"/capacities/{store.id}/ECCO/ADULTS"
+    url = f"/capacities/{store.id}/ECCO%20ADULTS"
     assert logged_in_client.put(url, json={"capacity": 2_147_483_647}).status_code == 200
     response = logged_in_client.put(url, json={"capacity": 2_147_483_648})
     assert response.status_code == 400

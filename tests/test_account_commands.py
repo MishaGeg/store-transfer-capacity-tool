@@ -166,8 +166,10 @@ def test_create_and_change_brand_scope(client):
     assert result.exit_code == 0
     assert User.query.filter_by(username="bata").one().brand_scope == "BATA"
 
-    assert runner.invoke(args=["auth", "set-brand-scope", "bata", "AWLAB"]).exit_code == 0
-    assert User.query.filter_by(username="bata").one().editable_brands() == ["AWLAB", "ECOMM"]
+    assert User.query.filter_by(username="bata").one().editable_groups() == ["BATABAMBINO"]
+    assert runner.invoke(args=["auth", "set-brand-scope", "bata", "AWLAB"]).exit_code != 0
+    assert runner.invoke(args=["auth", "set-brand-scope", "bata", "CORSO"]).exit_code == 0
+    assert User.query.filter_by(username="bata").one().editable_groups() == ["CORSO"]
     assert runner.invoke(args=["auth", "set-brand-scope", "bata", "ALL"]).exit_code == 0
     assert User.query.filter_by(username="bata").one().brand_scope is None
     assert runner.invoke(args=["auth", "set-brand-scope", "missing", "BATA"]).exit_code != 0

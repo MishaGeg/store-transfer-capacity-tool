@@ -4,13 +4,13 @@ from models import BrandCapacity, PlannedTransfer, StockSnapshot, User, db
 
 MANAGEMENT_REQUESTS = [
     ("GET", "/transfers-page"),
-    ("GET", "/transfer-options?brand=ECCO&segment=ADULTS"),
+    ("GET", "/transfer-options?brand_group=ECCO%20ADULTS"),
     ("GET", "/transfers"),
     ("POST", "/transfers"),
     ("DELETE", "/transfers/1"),
     ("GET", "/edit-capacities"),
     ("GET", "/capacities"),
-    ("PUT", "/capacities/1/ECCO/ADULTS"),
+    ("PUT", "/capacities/1/ECCO%20ADULTS"),
     ("GET", "/import-stock"),
     ("POST", "/import-stock"),
     ("GET", "/current-stock"),
