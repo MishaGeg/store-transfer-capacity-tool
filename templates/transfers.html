@@ -615,7 +615,7 @@
 
 <body>
 
-    <div id="root" data-brands-by-segment='{{ brands_by_segment | tojson }}'></div>
+    <div id="root" data-brand-groups='{{ brand_groups | tojson }}'></div>
 
 
 
@@ -644,8 +644,8 @@
             useState
         } = React;
 
-        const BRANDS_BY_SEGMENT = JSON.parse(
-            document.getElementById("root").dataset.brandsBySegment
+        const BRAND_GROUPS = JSON.parse(
+            document.getElementById("root").dataset.brandGroups
         );
         const STEP_LABELS = {
             file: "ფაილი",
@@ -656,14 +656,6 @@
             "row delete": "რიგის წაშლა",
             submit: "დაფიქსირება"
         };
-        const ALL_BRANDS = [...new Set(Object.values(BRANDS_BY_SEGMENT).flat())].sort();
-        const SEGMENT_LABELS = { ADULTS: "Adults", KIDS: "Kids" };
-
-        function segmentsForBrand(brand) {
-            return Object.keys(BRANDS_BY_SEGMENT).filter(
-                segment => BRANDS_BY_SEGMENT[segment].includes(brand)
-            );
-        }
         const EMPTY_TRANSFER_OPTIONS = { sources: [], destinations: [] };
 
 
@@ -968,13 +960,10 @@
         function loadSavedSelection() {
             try {
                 const value = JSON.parse(localStorage.getItem(SELECTION_KEY));
-                if (!value || !BRANDS_BY_SEGMENT[value.segment]) {
+                if (!value || !BRAND_GROUPS.includes(value.brand_group)) {
                     return null;
                 }
-                return {
-                    segment: value.segment,
-                    brand: BRANDS_BY_SEGMENT[value.segment].includes(value.brand) ? value.brand : ""
-                };
+                return { brand_group: value.brand_group };
             }
             catch (_) {
                 return null;
@@ -1190,10 +1179,7 @@
 
 
             const [selectedBrand, setSelectedBrand] =
-                useState(() => loadSavedSelection()?.brand ?? "");
-
-            const [selectedSegment, setSelectedSegment] =
-                useState(() => loadSavedSelection()?.segment ?? "ADULTS");
+                useState(() => loadSavedSelection()?.brand_group ?? "");
 
             useEffect(() => {
                 if (!selectedBrand) {
@@ -1202,15 +1188,15 @@
                 try {
                     localStorage.setItem(
                         SELECTION_KEY,
-                        JSON.stringify({ segment: selectedSegment, brand: selectedBrand })
+                        JSON.stringify({ brand_group: selectedBrand })
                     );
                 }
                 catch (_) {
                 }
-            }, [selectedSegment, selectedBrand]);
+            }, [selectedBrand]);
 
             const currentOptionsResult =
-                optionsResult?.brand === selectedBrand && optionsResult.segment === selectedSegment
+                optionsResult?.brand_group === selectedBrand
                     ? optionsResult
                     : null;
             const transferOptions = currentOptionsResult?.data ?? EMPTY_TRANSFER_OPTIONS;
@@ -1284,13 +1270,13 @@
 
             useEffect(() => {
                 optionsRequest.current = selectedBrand
-                    ? { brand: selectedBrand, segment: selectedSegment }
+                    ? { brand_group: selectedBrand }
                     : null;
                 loadTransferOptions();
                 return () => {
                     optionsRequest.current = null;
                 };
-            }, [selectedBrand, selectedSegment]);
+            }, [selectedBrand]);
 
 
             async function loadTransferOptions() {
@@ -1299,19 +1285,19 @@
                     return;
                 }
 
-                const { brand, segment } = selection;
-                const request = { brand, segment };
+                const { brand_group } = selection;
+                const request = { brand_group };
                 optionsRequest.current = request;
                 setOptionsResult(prev =>
-                    prev?.brand === brand && prev.segment === segment && prev.data
-                        ? prev // same selection already on screen: keep it while refetching
+                    prev?.brand_group === brand_group && prev.data
+                        ? prev
                         : { ...request, status: "loading" }
                 );
 
                 try {
                     const [data, transfersData] = await Promise.all([
                         apiFetch(
-                            `/transfer-options?brand=${encodeURIComponent(brand)}&segment=${encodeURIComponent(segment)}`
+                            `/transfer-options?brand_group=${encodeURIComponent(brand_group)}`
                         ),
                         apiFetch("/transfers")
                     ]);
@@ -1399,8 +1385,7 @@
 
 
 
-            const brands = ALL_BRANDS;
-            const segments = segmentsForBrand(selectedBrand);
+            const brands = BRAND_GROUPS;
 
             useEffect(() => {
 
@@ -1413,18 +1398,11 @@
 
                 if (!brands.includes(selectedBrand)) {
                     setSelectedBrand(brands[0]);
-                    return;
-                }
-
-                const validSegments = segmentsForBrand(selectedBrand);
-                if (!validSegments.includes(selectedSegment)) {
-                    setSelectedSegment(validSegments[0]);
                 }
 
             }, [
                 brands,
-                selectedBrand,
-                selectedSegment
+                selectedBrand
             ]);
 
 
@@ -1438,7 +1416,7 @@
 
 
 
-            const orderKey = `${STORE_ORDER_KEY}:${selectedSegment}:${selectedBrand}`;
+            const orderKey = `${STORE_ORDER_KEY}:${selectedBrand}`;
 
             const [ordersBySelection, setOrdersBySelection] =
                 useState({});
@@ -1494,7 +1472,7 @@
 
 
 
-            const draftKey = `${selectedSegment}:${selectedBrand}`;
+            const draftKey = selectedBrand;
 
             const currentDrafts =
                 draftsBySelection[
@@ -1526,7 +1504,7 @@
                         const transfer of transfers
                     ) {
 
-                        if (transfer?.brand !== selectedBrand || transfer?.segment !== selectedSegment) {
+                        if (transfer?.brand_group !== selectedBrand) {
                             continue;
                         }
 
@@ -1556,8 +1534,7 @@
 
                 }, [
                     transfers,
-                    selectedBrand,
-                    selectedSegment
+                    selectedBrand
                 ]);
 
 
@@ -2214,8 +2191,7 @@
 
             async function createCopies(list) {
                 const payload = list.map(t => ({
-                    brand: t.brand,
-                    segment: t.segment,
+                    brand_group: t.brand_group,
                     quantity: Number(t.quantity),
                     from_store_id: Number(t.from_store_id),
                     to_store_id: Number(t.to_store_id)
@@ -2234,8 +2210,7 @@
                         const index = unpaired.findIndex(c =>
                             Number(c.from_store_id) === Number(original.from_store_id) &&
                             Number(c.to_store_id) === Number(original.to_store_id) &&
-                            c.brand === original.brand &&
-                            c.segment === original.segment &&
+                            c.brand_group === original.brand_group &&
                             Number(c.quantity) === Number(original.quantity)
                         );
                         if (index >= 0) {
@@ -2387,7 +2362,7 @@
                 const saved = gridTransfers();
 
                 const message = saved.length
-                    ? `წაიშალოს ${selectedBrand} ${selectedSegment}-ის ${saved.length} შენახული ტრანსფერი და გასუფთავდეს შეუნახავი რაოდენობები?`
+                    ? `წაიშალოს ${selectedBrand}-ის ${saved.length} შენახული ტრანსფერი და გასუფთავდეს შეუნახავი რაოდენობები?`
                     : "გასუფთავდეს ამ ბრენდის ყველა შეუნახავი რაოდენობა?";
 
                 if (!window.confirm(message)) {
@@ -2524,8 +2499,7 @@
                 const rowTransfers =
                     transfers.filter(
                         transfer =>
-                            transfer?.brand ===
-                            selectedBrand && transfer?.segment === selectedSegment &&
+                            transfer?.brand_group === selectedBrand &&
                             Number(
                                 transfer.from_store_id
                             ) === Number(fromStoreId)
@@ -2789,8 +2763,7 @@
 
                     for (const quantity of parsed.quantities) {
                         payload.push({
-                            brand: selectedBrand,
-                            segment: selectedSegment,
+                            brand_group: selectedBrand,
                             quantity,
                             from_store_id: fromId,
                             to_store_id: toId
@@ -3123,8 +3096,7 @@
 
                 return transfers.filter(
                     transfer =>
-                        transfer?.brand ===
-                        selectedBrand && transfer?.segment === selectedSegment &&
+                        transfer?.brand_group === selectedBrand &&
                         Number(
                             transfer.from_store_id
                         ) === Number(fromStoreId)
@@ -3451,7 +3423,7 @@
                 <div className={`container ${fileOver ? "file-over" : ""}`}>
                     {fileOver && (
                         <div className="file-drop-hint">
-                            Drop the NAV file: {selectedSegment} {selectedBrand}
+                            NAV ფაილი: {selectedBrand}
                         </div>
                     )}
                     <nav className="nav">
@@ -3487,13 +3459,7 @@
                                     value={selectedBrand}
 
                                     onChange={event => {
-                                        const brand = event.target.value;
-                                        const validSegments = segmentsForBrand(brand);
-
-                                        setSelectedBrand(brand);
-                                        if (!validSegments.includes(selectedSegment)) {
-                                            setSelectedSegment(validSegments[0]);
-                                        }
+                                        setSelectedBrand(event.target.value);
 
                                         setLastSubmitErrors([]);
 
@@ -3532,18 +3498,6 @@
 
                                 </select>
 
-                                <span className="toolbar-label">სქესი</span>
-
-                                <select className="brand-select" value={selectedSegment} onChange={event => {
-                                    setSelectedSegment(event.target.value);
-                                    setLastSubmitErrors([]);
-                                }}>
-                                    {segments.map(segment => (
-                                        <option key={segment} value={segment}>
-                                            {SEGMENT_LABELS[segment] ?? segment}
-                                        </option>
-                                    ))}
-                                </select>
 
 
 

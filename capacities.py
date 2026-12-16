@@ -2,7 +2,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
-from catalog import BRAND_SEGMENTS, HIDDEN_LOCATION_CODES, is_valid_pair
+from catalog import CAPACITY_GROUPS, HIDDEN_LOCATION_CODES, capacity_group_pairs
 from models import BrandCapacity, StockSnapshot, Store, db
 from permissions import supply_chain_required
 
@@ -12,7 +12,7 @@ capacities_bp = Blueprint("capacities", __name__)
 def capacity_list():
     values = {}
     for row in BrandCapacity.query.all():
-        values[(row.store_id, row.brand, row.segment)] = row.capacity
+        values[(row.store_id, row.brand_group)] = row.capacity
 
     stocked_pairs = {
         tuple(row)
@@ -28,14 +28,13 @@ def capacity_list():
         if store.location_code in HIDDEN_LOCATION_CODES:
             continue
         capacities = []
-        for brand, segment in BRAND_SEGMENTS:
-            if (store.id, brand, segment) not in stocked_pairs:
+        for group in CAPACITY_GROUPS:
+            if not any((store.id, *pair) in stocked_pairs for pair in capacity_group_pairs(group)):
                 continue
             capacities.append(
                 {
-                    "brand": brand,
-                    "segment": segment,
-                    "capacity": values.get((store.id, brand, segment)),
+                    "brand_group": group,
+                    "capacity": values.get((store.id, group)),
                 }
             )
 
@@ -72,7 +71,7 @@ def edit_capacities():
     return render_template(
         "edit-capacities.html",
         can_edit_total=current_user.role == "admin",
-        editable_pairs=current_user.editable_pairs(),
+        editable_groups=current_user.editable_groups(),
     )
 
 
@@ -83,35 +82,35 @@ def show_capacities():
     if current_user.brand_scope is not None:
         for store in stores:
             store["capacities"] = [
-                pair for pair in store["capacities"]
-                if current_user.can_edit_pair(pair["brand"], pair["segment"])
+                row for row in store["capacities"]
+                if current_user.can_edit_group(row["brand_group"])
             ]
         stores = [store for store in stores if store["capacities"]]
     return jsonify(stores)
 
 
-@capacities_bp.route("/capacities/<int:store_id>/<brand>/<segment>", methods=["PUT"])
+@capacities_bp.route("/capacities/<int:store_id>/<brand_group>", methods=["PUT"])
 @supply_chain_required
-def update_capacities(store_id, brand, segment):
+def update_capacities(store_id, brand_group):
     if (
         not 1 <= store_id <= 2_147_483_647
-        or not is_valid_pair(brand, segment)
+        or brand_group not in CAPACITY_GROUPS
         or db.session.get(Store, store_id) is None
     ):
-        return jsonify({"error": "wrong store/brand/segment"}), 404
+        return jsonify({"error": "wrong store/brand group"}), 404
 
-    if not current_user.can_edit_pair(brand, segment):
+    if not current_user.can_edit_group(brand_group):
         return jsonify({"error": "you can only change your own brands"}), 403
 
     new_capacity, error = read_capacity(request.get_json(silent=True))
     if error:
         return error
 
-    row = BrandCapacity.query.filter_by(store_id=store_id, brand=brand, segment=segment).first()
+    row = BrandCapacity.query.filter_by(store_id=store_id, brand_group=brand_group).first()
     if row:
         row.capacity = new_capacity
     else:
-        row = BrandCapacity(store_id=store_id, brand=brand, segment=segment, capacity=new_capacity)
+        row = BrandCapacity(store_id=store_id, brand_group=brand_group, capacity=new_capacity)
         db.session.add(row)
     try:
         db.session.commit()
@@ -119,4 +118,4 @@ def update_capacities(store_id, brand, segment):
         current_app.logger.exception("Could not save capacity")
         db.session.rollback()
         return {"error": "Could not save capacity. Please try again."}, 500
-    return jsonify({"brand": row.brand, "segment": row.segment, "capacity": row.capacity})
+    return jsonify({"brand_group": row.brand_group, "capacity": row.capacity})

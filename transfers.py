@@ -7,10 +7,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
 from catalog import (
-    AGE_GROUPS,
+    CAPACITY_GROUPS,
     HIDDEN_LOCATION_CODES,
-    get_brands_by_age_group,
-    is_valid_pair,
+    TRANSFER_GROUPS,
+    capacity_group_of,
+    capacity_group_pairs,
 )
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
 from permissions import supply_chain_required
@@ -23,14 +24,8 @@ SOURCE_ONLY_LOCATION_CODES = {"WH-GAMARJ"}
 @transfers_bp.route("/transfers-page")
 @supply_chain_required
 def transfers_page():
-    brands_by_segment = {}
-
-    for age_group in AGE_GROUPS:
-        brands = [b for b in get_brands_by_age_group(age_group) if current_user.can_edit_pair(b, age_group)]
-        if brands:
-            brands_by_segment[age_group] = brands
-
-    return render_template("transfers.html", brands_by_segment=brands_by_segment)
+    brand_groups = [group for group in TRANSFER_GROUPS if current_user.can_plan(group)]
+    return render_template("transfers.html", brand_groups=brand_groups)
 
 
 def store_data(store):
@@ -40,18 +35,16 @@ def store_data(store):
 @transfers_bp.route("/transfer-options")
 @supply_chain_required
 def transfer_options():
-    age_group = request.args.get("segment", "").upper()
-    brand = request.args.get("brand", "").strip().upper()
-    if not is_valid_pair(brand, age_group):
-        return jsonify({"error": "valid brand and segment are required"}), 400
-    if not current_user.can_edit_pair(brand, age_group):
+    brand_group = request.args.get("brand_group", "").strip().upper()
+    if brand_group not in TRANSFER_GROUPS:
+        return jsonify({"error": "valid brand group is required"}), 400
+    if not current_user.can_plan(brand_group):
         return jsonify({"error": "you can only plan your own brands"}), 403
 
     stock_rows = (
         db.session.query(StockSnapshot.store_id)
         .filter(
-            StockSnapshot.brand == brand,
-            StockSnapshot.segment == age_group,
+            tuple_(StockSnapshot.brand, StockSnapshot.segment).in_(TRANSFER_GROUPS[brand_group]),
             StockSnapshot.category == "FOOTWEAR",
             StockSnapshot.quantity > 0,
         )
@@ -63,7 +56,8 @@ def transfer_options():
     for row in stock_rows:
         source_ids.add(row.store_id)
 
-    capacity_rows = BrandCapacity.query.filter_by(brand=brand, segment=age_group).all()
+    capacity_group = capacity_group_of(brand_group)
+    capacity_rows = BrandCapacity.query.filter_by(brand_group=capacity_group).all()
     capacities = {}
     for capacity in capacity_rows:
         capacities[capacity.store_id] = capacity
@@ -121,8 +115,7 @@ def available_space(capacity_row):
     incoming_transfers = PlannedTransfer.query.filter(
         recent_transfer_filter(),
         PlannedTransfer.to_store_id == capacity_row.store_id,
-        PlannedTransfer.brand == capacity_row.brand,
-        PlannedTransfer.segment == capacity_row.segment,
+        PlannedTransfer.brand_group.in_(CAPACITY_GROUPS[capacity_row.brand_group]),
     ).all()
 
     recent_transfers = 0
@@ -132,8 +125,9 @@ def available_space(capacity_row):
     stock_rows = StockSnapshot.query.filter(
         StockSnapshot.store_id == capacity_row.store_id,
         StockSnapshot.category == "FOOTWEAR",
-        StockSnapshot.brand == capacity_row.brand,
-        StockSnapshot.segment == capacity_row.segment,
+        tuple_(StockSnapshot.brand, StockSnapshot.segment).in_(
+            capacity_group_pairs(capacity_row.brand_group)
+        ),
     ).all()
 
     current_stock = 0
@@ -152,10 +146,10 @@ def total_free_space(store, stock_by_store, inbound_by_store):
 
 
 def own_brand_filter(query):
-    pairs = current_user.editable_pairs()
-    if pairs is None:
+    if current_user.brand_scope is None:
         return query
-    return query.filter(tuple_(PlannedTransfer.brand, PlannedTransfer.segment).in_(pairs))
+    groups = [group for group in TRANSFER_GROUPS if current_user.can_plan(group)]
+    return query.filter(PlannedTransfer.brand_group.in_(groups))
 
 
 @transfers_bp.route("/transfers", methods=["POST"])
@@ -170,7 +164,7 @@ def create_transfers():
     existing_store_ids = {store.id for store in Store.query.all()}
     errors = []
     successful_transfers = []
-    required = ("brand", "quantity", "segment", "from_store_id", "to_store_id")
+    required = ("brand_group", "quantity", "from_store_id", "to_store_id")
     for row_num, t in enumerate(transfer_list):
         if not isinstance(t, dict):
             errors.append({"index": row_num, "error": "row must be an object"})
@@ -185,18 +179,10 @@ def create_transfers():
         if not isinstance(t["quantity"], int) or isinstance(t["quantity"], bool):
             errors.append({"index": row_num, "error": "quantity must be an integer"})
             continue
-        if not isinstance(t["segment"], str) or t["segment"] not in AGE_GROUPS:
-            errors.append({"index": row_num, "error": "segment must be ADULTS or KIDS"})
+        if not isinstance(t["brand_group"], str) or t["brand_group"] not in TRANSFER_GROUPS:
+            errors.append({"index": row_num, "error": "invalid brand group"})
             continue
-        if not isinstance(t["brand"], str):
-            errors.append({"index": row_num, "error": "brand must be a string"})
-            continue
-        if not is_valid_pair(t["brand"], t["segment"]):
-            errors.append(
-                {"index": row_num, "error": "invalid brand/segment combination"}
-            )
-            continue
-        if not current_user.can_edit_pair(t["brand"], t["segment"]):
+        if not current_user.can_plan(t["brand_group"]):
             errors.append({"index": row_num, "error": "you can only plan your own brands"})
             continue
         if not 1 <= t["quantity"] <= 2_147_483_647:
@@ -220,9 +206,8 @@ def create_transfers():
             errors.append({"index": row_num, "error": "source and destination stores must differ"})
             continue
         new_transfer = PlannedTransfer(
-            brand=t["brand"],
+            brand_group=t["brand_group"],
             quantity=t["quantity"],
-            segment=t["segment"],
             submitted_at=datetime.now(),
             from_store_id=t["from_store_id"],
             to_store_id=t["to_store_id"],
@@ -249,9 +234,8 @@ def create_transfers():
                 "created": [
                     {
                         "id": s.id,
-                        "brand": s.brand,
+                        "brand_group": s.brand_group,
                         "quantity": s.quantity,
-                        "segment": s.segment,
                         "submitted_at": s.submitted_at.strftime("%Y-%m-%d %H:%M:%S"),
                         "from_store_id": s.from_store_id,
                         "to_store_id": s.to_store_id,
@@ -272,7 +256,7 @@ def delete_transfer(id):
     result = PlannedTransfer.query.filter_by(id=id).first()
     if not result:
         return jsonify({"error": "wrong transfer id"}), 404
-    if not current_user.can_edit_pair(result.brand, result.segment):
+    if not current_user.can_plan(result.brand_group):
         return jsonify({"error": "you can only delete your own brands"}), 403
     try:
         db.session.delete(result)
@@ -290,9 +274,8 @@ def show_transfers():
     transfers = [
         {
             "id": s.id,
-            "brand": s.brand,
+            "brand_group": s.brand_group,
             "quantity": s.quantity,
-            "segment": s.segment,
             "submitted_at": s.submitted_at.strftime("%Y-%m-%d %H:%M:%S"),
             "from_store_id": s.from_store_id,
             "to_store_id": s.to_store_id,
@@ -323,9 +306,8 @@ def view_transfers():
     transfers = [
         {
             "id": s.id,
-            "brand": s.brand,
+            "brand_group": s.brand_group,
             "quantity": s.quantity,
-            "segment": s.segment,
             "submitted_at": s.submitted_at.strftime("%Y-%m-%d %H:%M:%S"),
             "from_store_name": f.name,
             "to_store_name": t.name,

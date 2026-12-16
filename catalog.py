@@ -1,35 +1,43 @@
-
-BRAND_SEGMENTS = (
-    ("BAMB", "KIDS"),
-    ("BATA", "ADULTS"),
-    ("CORSO", "ADULTS"),
-    ("CORSO", "KIDS"),
-    ("ECCO", "ADULTS"),
-    ("ECCO", "KIDS"),
-    ("GEOX", "ADULTS"),
-    ("GEOX", "KIDS"),
-    ("SCARPIERA", "ADULTS"),
-    ("STUDIO", "ADULTS"),
-)
-
-AGE_GROUPS = ("ADULTS", "KIDS")
-
-HIDDEN_LOCATION_CODES = {"AW1-0105", "AW1-0186", "RE1-0101", "RE1-0186"}
-
-BRAND_SCOPES = {
-    "BAMBINO": (("BAMB", "KIDS"), ("ECCO", "KIDS"), ("GEOX", "KIDS")),
-    "BATA": (("BATA", "ADULTS"),),
+TRANSFER_GROUPS = {
+    "BATABAMBINO": (("BATA", "ADULTS"), ("BAMB", "KIDS")),
+    "ECCO KIDS": (("ECCO", "KIDS"),),
+    "GEOX KIDS": (("GEOX", "KIDS"),),
     "CORSO": (("CORSO", "ADULTS"), ("CORSO", "KIDS")),
+    "ECCO ADULTS": (("ECCO", "ADULTS"),),
+    "GEOX ADULTS": (("GEOX", "ADULTS"),),
     "SCARPIERA": (("SCARPIERA", "ADULTS"),),
     "STUDIO": (("STUDIO", "ADULTS"),),
 }
 
-def is_valid_pair(brand, age_group):
-    return (brand, age_group) in BRAND_SEGMENTS
+CAPACITY_GROUPS = {
+    "BATABAMBINO": ("BATABAMBINO", "ECCO KIDS", "GEOX KIDS"),
+    "CORSO": ("CORSO",),
+    "ECCO ADULTS": ("ECCO ADULTS",),
+    "GEOX ADULTS": ("GEOX ADULTS",),
+    "SCARPIERA": ("SCARPIERA",),
+    "STUDIO": ("STUDIO",),
+}
 
-def get_brands_by_age_group(age_group):
-    result = []
-    for brand, rule_age_group in BRAND_SEGMENTS:
-        if rule_age_group == age_group:
-            result.append(brand)
-    return sorted(result)
+HIDDEN_LOCATION_CODES = {"AW1-0105", "AW1-0186", "RE1-0101", "RE1-0186"}
+
+BRAND_SCOPES = {
+    "BAMBINO": ("BATABAMBINO",),
+    "BATA": ("BATABAMBINO",),
+    "CORSO": ("CORSO",),
+    "SCARPIERA": ("SCARPIERA",),
+    "STUDIO": ("STUDIO",),
+}
+
+
+def capacity_group_of(transfer_group):
+    for capacity_group, transfer_groups in CAPACITY_GROUPS.items():
+        if transfer_group in transfer_groups:
+            return capacity_group
+    return None
+
+
+def capacity_group_pairs(capacity_group):
+    pairs = []
+    for transfer_group in CAPACITY_GROUPS[capacity_group]:
+        pairs.extend(TRANSFER_GROUPS[transfer_group])
+    return pairs

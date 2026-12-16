@@ -9,7 +9,7 @@
 | Login | `/login` | Public |
 | Plan transfers | `/transfers-page` | Supply chain and admin |
 | Import stock | `/import-stock` | Supply chain and admin |
-| Edit capacities | `/edit-capacities` | Supply chain and admin; only admin can change a store's total; brand-scoped accounts see and change only their own brands, in stores that stock them |
+| Edit capacities | `/edit-capacities` | Supply chain and admin; only admin can change a store's total; brand-scoped accounts see and change only their own capacity group, in stores that stock it |
 | View planned transfers | `/public-transfers` | All roles, login required, read-only |
 
 - Saved transfer cells are locked. To change a saved transfer, delete it and submit a replacement.
@@ -21,12 +21,10 @@
 
 ## Available space
 
-The API and database use `segment` for the age group: `ADULTS` or `KIDS`.
-
 ```text
-Available space = configured brand/age-group capacity
-                  - current FOOTWEAR stock of that brand and age group
-                  - inbound planned quantities of that brand and age group submitted in the last five days
+Available space = capacity of the capacity group
+                  - current FOOTWEAR stock of every brand and age group in that capacity group
+                  - inbound planned quantities of every transfer group in it submitted in the last five days
 ```
 
 Slippers do not count toward capacity. Outbound plans are not subtracted from
@@ -34,25 +32,35 @@ current stock. At five days, plans stop reserving space and disappear from both
 transfer lists. Their records remain in the database. Negative available space
 indicates a shortfall.
 
-## Brand capacities
+## Brand groups
 
-Each brand has its own dedicated space, so every brand/age-group pair has its
-own capacity per location. ECCO Adults and ECCO Kids are separate capacities.
-The allowed pairs are listed in `BRAND_SEGMENTS` in [catalog.py](../catalog.py):
+Brands that arrive together from the warehouse share one space. Each location
+has one capacity per capacity group, and transfers are planned per transfer
+group. Both lists are in [catalog.py](../catalog.py):
 
-| Age group | Brands |
-| --- | --- |
-| `ADULTS` | BATA, CORSO, ECCO, GEOX, SCARPIERA, STUDIO |
-| `KIDS` | BAMB, CORSO, ECCO, GEOX |
+| Capacity group | Transfer groups | Brands and age groups |
+| --- | --- | --- |
+| BATABAMBINO | BATABAMBINO | BATA Adults, BAMB Kids |
+| | ECCO KIDS | ECCO Kids |
+| | GEOX KIDS | GEOX Kids |
+| CORSO | CORSO | CORSO Adults, CORSO Kids |
+| ECCO ADULTS | ECCO ADULTS | ECCO Adults |
+| GEOX ADULTS | GEOX ADULTS | GEOX Adults |
+| SCARPIERA | SCARPIERA | SCARPIERA Adults |
+| STUDIO | STUDIO | STUDIO Adults |
+
+A transfer of ECCO KIDS into a store uses the same BATABAMBINO space as a
+transfer of BATABAMBINO. Stock imports keep brand and age group; the app adds
+them up per group.
 
 Other brands, such as AWLAB, ECOMM and REPLAY, have no brand capacity and are not
 planned. Their FOOTWEAR stock still counts toward a store's total free space.
 
 ## Transfer eligibility
 
-Retail sources require positive FOOTWEAR stock for the exact selected brand
-and age group. Retail destinations require positive configured capacity for
-that pair; zero or unset capacity hides the destination column.
+Retail sources require positive FOOTWEAR stock in the selected transfer
+group. Retail destinations require positive configured capacity for its
+capacity group; zero or unset capacity hides the destination column.
 Warehouses always appear as sources and destinations. A warehouse without
 configured capacity has unknown available space (`null`), rather than zero.
 
@@ -73,8 +81,9 @@ Accepted rows with the same location, brand, category, and age group are summed.
 
 - **Advisory capacity:** supply chain specialists keep the final decision
   about a plan. The tool provides capacity guidance; actual transfers happen in CRM.
-- **Per-brand capacity:** each brand has dedicated store space, so stock of
-  one brand/age-group pair never uses another pair's capacity.
+- **Brand group capacity:** brands delivered together share one space, so a
+  mixed warehouse replenishment fits one capacity. Stock of one capacity group
+  never uses another group's capacity.
 - **Partial-success submissions:** valid rows can be saved while rejected rows
   are returned for correction. Clients must inspect both `created` and `errors`.
 - **Working plans, not history:** CRM is the system of record for transaction
@@ -86,7 +95,7 @@ Accepted rows with the same location, brand, category, and age group are summed.
 
 - If `/stores` or `/transfers` returns a successful response containing a JSON
   value other than an array, the planner treats it as an empty list.
-- Unsaved drafts are separate for each brand and age group. Reloading the
+- Unsaved drafts are separate for each transfer group. Reloading the
   planner discards them.
 - The planner filters eligible sources and destinations by stock and configured
   capacity. The transfer submission API validates the submitted rows without

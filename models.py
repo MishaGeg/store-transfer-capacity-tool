@@ -5,7 +5,7 @@ from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from catalog import BRAND_SCOPES
+from catalog import BRAND_SCOPES, capacity_group_of
 
 db = SQLAlchemy()
 
@@ -28,13 +28,16 @@ class User(UserMixin, db.Model):
     def password_fingerprint(self):
         return sha256(self.password_hash.encode()).hexdigest()
 
-    def editable_pairs(self):
+    def editable_groups(self):
         if self.brand_scope is None:
             return None
-        return [list(pair) for pair in BRAND_SCOPES[self.brand_scope]]
+        return list(BRAND_SCOPES[self.brand_scope])
 
-    def can_edit_pair(self, brand, segment):
-        return self.brand_scope is None or (brand, segment) in BRAND_SCOPES[self.brand_scope]
+    def can_edit_group(self, capacity_group):
+        return self.brand_scope is None or capacity_group in BRAND_SCOPES[self.brand_scope]
+
+    def can_plan(self, transfer_group):
+        return self.can_edit_group(capacity_group_of(transfer_group))
 
     __table_args__ = (
         db.CheckConstraint(
@@ -96,18 +99,19 @@ class BrandCapacity(db.Model):
     __tablename__ = "capacities"
 
     id = db.Column(db.Integer, primary_key=True)
-    brand = db.Column(db.String(50), nullable=False)
-    segment = db.Column(db.String(10), nullable=False)
+    brand_group = db.Column(db.String(20), nullable=False)
     capacity = db.Column(db.Integer, nullable=False)
 
     store_id = db.Column(db.Integer, db.ForeignKey("stores.id"), nullable=False)
 
     __table_args__ = (
         db.UniqueConstraint(
-            "store_id", "brand", "segment", name="unique_brand_capacity_store_id_brand_segment"
+            "store_id", "brand_group", name="unique_capacity_store_id_brand_group"
         ),
         db.CheckConstraint(
-            "segment IN ('ADULTS', 'KIDS')", name="check_capacity_segment"
+            "brand_group IN ('BATABAMBINO', 'CORSO', 'ECCO ADULTS', 'GEOX ADULTS', "
+            "'SCARPIERA', 'STUDIO')",
+            name="check_capacity_brand_group",
         ),
     )
 
@@ -116,9 +120,8 @@ class PlannedTransfer(db.Model):
     __tablename__ = "transfers"
 
     id = db.Column(db.Integer, primary_key=True)
-    brand = db.Column(db.String(50), nullable=False)
+    brand_group = db.Column(db.String(20), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
-    segment = db.Column(db.String(10), nullable=False, default="ADULTS")
     submitted_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
 
     from_store_id = db.Column(db.Integer, db.ForeignKey("stores.id"), nullable=False)
@@ -130,6 +133,8 @@ class PlannedTransfer(db.Model):
         ),
         db.CheckConstraint("quantity > 0", name="ck_transfer_positive_quantity"),
         db.CheckConstraint(
-            "segment IN ('ADULTS', 'KIDS')", name="check_transfer_segment"
+            "brand_group IN ('BATABAMBINO', 'ECCO KIDS', 'GEOX KIDS', 'CORSO', "
+            "'ECCO ADULTS', 'GEOX ADULTS', 'SCARPIERA', 'STUDIO')",
+            name="check_transfer_brand_group",
         ),
     )

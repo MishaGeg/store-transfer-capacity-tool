@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/MishaGeg/store-transfer-capacity-tool/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MishaGeg/store-transfer-capacity-tool/actions/workflows/tests.yml)
 
-How many more pairs of shoes can a store receive? Each brand has its own floor space, and recent inbound plans already reserve some of it. This Flask application combines stock from Excel with those plans and shows the remaining capacity as a supply chain specialist plans a transfer. Store managers can sign in to see what is coming. The CRM records the actual stock movement.
+How many more pairs of shoes can a store receive? Each brand group has its own floor space, and recent inbound plans already reserve some of it. This Flask application combines stock from Excel with those plans and shows the remaining capacity as a supply chain specialist plans a transfer. Store managers can sign in to see what is coming. The CRM records the actual stock movement.
 
 ![Transfer planner with a saved transfer of 5 pairs from West Store to East Store and 85 spaces remaining at East Store](docs/transfer-planner.png)
 
@@ -12,7 +12,7 @@ The **5** in the West Store row is the saved plan. The green **85** above the Ea
 
 ## Features
 
-- **Live free space** per destination: brand capacity minus current footwear stock minus inbound plans from the last five days. [How it works](docs/how-it-works.md#available-space)
+- **Live free space** per destination: brand group capacity minus the group's current footwear stock minus its inbound plans from the last five days. [How it works](docs/how-it-works.md#available-space)
 - **Excel stock import** with per-row validation and skipped-row reasons.
 - **Three roles:** supply chain specialists plan and manage; an admin can also set store total capacities; store managers view incoming plans read-only.
 - **Secure by default:** session login with CSRF tokens, per-IP login rate limiting in Redis, one-hour idle timeout, and a restricted database role for the app.
@@ -58,7 +58,7 @@ Follow the [local setup guide](docs/setup.md) with a fresh, disposable database,
 | --- | --- |
 | `app.py` | Configuration, extensions, blueprint registration, and shared error handlers |
 | `models.py` | Database models and constraints |
-| `catalog.py` | Allowed brand/age-group pairs |
+| `catalog.py` | Brand groups for capacities and transfers |
 | `transfers.py` | Transfer APIs, grid options, and available-space calculation |
 | `capacities.py` | Capacity listing and updates |
 | `stock_snapshot.py` | Excel loading, validation, aggregation, and stock persistence |

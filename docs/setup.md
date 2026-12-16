@@ -130,10 +130,12 @@ New accounts require an explicit role. The `admin` role (migration
 `c9e2a4f6b718`) can do everything `supply_chain` can and is the only role that
 can change a store's total capacity. A `supply_chain` account can be limited to
 its own brands with `--brand-scope` (BAMBINO, BATA, CORSO, SCARPIERA or STUDIO;
-BAMBINO also covers ECCO Kids and GEOX Kids). Change it later with
+BATA and BAMBINO both cover the BATABAMBINO group). Change it later with
 `python -m flask --app app auth set-brand-scope <username> <scope>`, where `ALL`
 removes the limit. Migration `d3f8b2c6a14e` gives existing `supply_chain`
-accounts named after a scope (for example `bata`) that scope.
+accounts named after a scope (for example `bata`) that scope. Migration
+`a4d7e2b9c351` replaces brand and age group with a brand group: it adds up the
+old brand capacities of each capacity group into one row.
 
 For Docker Compose, use the separate owner-only migration service. Check the
 current revision without changing the schema:

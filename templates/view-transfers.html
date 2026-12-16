@@ -339,7 +339,6 @@
                             <th>საიდან</th>
                             <th>სად</th>
                             <th>ბრენდი</th>
-                            <th>სეგმენტი</th>
                             <th>რაოდენობა</th>
                             <th>ტრანსფერის დაგეგმვის დრო</th>
                         </tr>
@@ -450,8 +449,7 @@
                 const values = [
                     t.from_store_name,
                     t.to_store_name,
-                    t.brand,
-                    t.segment === 'KIDS' ? 'Kids' : 'Adults',
+                    t.brand_group,
                     t.quantity,
                     formatTimestamp(t.submitted_at)
                 ];
@@ -460,8 +458,8 @@
                     cell.textContent = value;
                     row.appendChild(cell);
                 }
-                row.children[4].className = "quantity";
-                row.children[5].className = "timestamp";
+                row.children[3].className = "quantity";
+                row.children[4].className = "timestamp";
                 body.appendChild(row);
             }
 

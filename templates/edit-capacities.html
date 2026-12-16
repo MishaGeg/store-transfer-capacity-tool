@@ -438,12 +438,6 @@
                 <select class="filter-select" id="brandFilter">
                     <option value="">ყველა</option>
                 </select>
-                <label class="filter-label" for="segmentFilter">სქესი</label>
-                <select class="filter-select" id="segmentFilter">
-                    <option value="">ყველა</option>
-                    <option value="ADULTS">Adults</option>
-                    <option value="KIDS">Kids</option>
-                </select>
             </div>
         </div>
 
@@ -493,16 +487,9 @@
         let capacitiesData = [];
         let currentEdit = null;
         const CAN_EDIT_TOTAL = {{ can_edit_total | tojson }};
-        const EDITABLE_PAIRS = {{ editable_pairs | tojson }};
+        const EDITABLE_GROUPS = {{ editable_groups | tojson }};
         const ALLOW_ALL_FILTER = CAN_EDIT_TOTAL;
-        const SEGMENT_LABELS = {
-            ADULTS: 'Adults',
-            KIDS: 'Kids'
-        };
-
-        function pairLabel(brand, segment) {
-            return `${brand} / ${SEGMENT_LABELS[segment] ?? segment}`;
-        }
+        const GROUP_ORDER = ['BATABAMBINO', 'CORSO', 'ECCO ADULTS', 'GEOX ADULTS', 'SCARPIERA', 'STUDIO'];
 
         async function apiFetch(url, options = {}) {
             const response = await fetch(url, {
@@ -576,16 +563,8 @@
             return element;
         }
 
-        function selectedFilters() {
-            return {
-                segment: document.getElementById('segmentFilter').value,
-                brand: document.getElementById('brandFilter').value
-            };
-        }
-
-        function matchesFilters(pair, filters) {
-            return (!filters.segment || pair.segment === filters.segment)
-                && (!filters.brand || pair.brand === filters.brand);
+        function selectedGroup() {
+            return document.getElementById('brandFilter').value;
         }
 
         function createOption(value, text) {
@@ -596,45 +575,24 @@
 
         function updateFilterOptions() {
             const brandFilter = document.getElementById('brandFilter');
-            const segmentFilter = document.getElementById('segmentFilter');
-            const { segment, brand } = selectedFilters();
-            const brands = new Set();
+            const group = selectedGroup();
+            const groups = new Set();
             for (const storeData of capacitiesData) {
-                for (const pair of storeData.capacities) {
-                    brands.add(pair.brand);
+                for (const row of storeData.capacities) {
+                    groups.add(row.brand_group);
                 }
             }
 
-            const brandList = [...brands].sort();
-            const brandOptions = brandList.map(name => createOption(name, name));
+            const groupList = GROUP_ORDER.filter(name => groups.has(name));
+            const groupOptions = groupList.map(name => createOption(name, name));
             if (ALLOW_ALL_FILTER) {
-                brandOptions.unshift(createOption('', 'ყველა'));
+                groupOptions.unshift(createOption('', 'ყველა'));
             }
-            brandFilter.replaceChildren(...brandOptions);
-            if (brands.has(brand)) {
-                brandFilter.value = brand;
+            brandFilter.replaceChildren(...groupOptions);
+            if (groups.has(group)) {
+                brandFilter.value = group;
             } else {
-                brandFilter.value = ALLOW_ALL_FILTER || brandList.length === 0 ? '' : brandList[0];
-            }
-
-            const segments = new Set();
-            for (const storeData of capacitiesData) {
-                for (const pair of storeData.capacities) {
-                    if (!brandFilter.value || pair.brand === brandFilter.value) {
-                        segments.add(pair.segment);
-                    }
-                }
-            }
-            const segmentList = Object.keys(SEGMENT_LABELS).filter(name => segments.has(name));
-            const segmentOptions = segmentList.map(name => createOption(name, SEGMENT_LABELS[name]));
-            if (ALLOW_ALL_FILTER && segmentList.length !== 1) {
-                segmentOptions.unshift(createOption('', 'ყველა'));
-            }
-            segmentFilter.replaceChildren(...segmentOptions);
-            if (segmentList.includes(segment)) {
-                segmentFilter.value = segment;
-            } else {
-                segmentFilter.value = ALLOW_ALL_FILTER && segmentList.length !== 1 ? '' : (segmentList[0] || '');
+                brandFilter.value = ALLOW_ALL_FILTER || groupList.length === 0 ? '' : groupList[0];
             }
         }
 
@@ -649,13 +607,12 @@
                 return;
             }
 
-            const filters = selectedFilters();
-            const filtering = Boolean(filters.segment || filters.brand);
+            const group = selectedGroup();
             let shown = 0;
 
             for (const storeData of data) {
-                const pairs = storeData.capacities.filter(pair => matchesFilters(pair, filters));
-                if (filtering && pairs.length === 0) {
+                const rows = storeData.capacities.filter(row => !group || row.brand_group === group);
+                if (group && rows.length === 0) {
                     continue;
                 }
                 shown += 1;
@@ -667,8 +624,8 @@
                 brandsList.appendChild(createCapacityRow(
                     storeData, 'ჯამური', null, storeData.total_capacity
                 ));
-                for (const pair of pairs) {
-                    brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', pair, pair.capacity));
+                for (const row of rows) {
+                    brandsList.appendChild(createCapacityRow(storeData, 'ბრენდი', row, row.capacity));
                 }
 
                 card.append(header, brandsList);
@@ -687,7 +644,7 @@
             const info = createDisplayElement('div', 'brand-info');
             info.append(
                 createDisplayElement('div', 'brand-label', label),
-                createDisplayElement('div', 'brand-name', pair === null ? 'ყველა ბრენდი' : pairLabel(pair.brand, pair.segment))
+                createDisplayElement('div', 'brand-name', pair === null ? 'ყველა ბრენდი' : pair.brand_group)
             );
 
             row.append(
@@ -696,8 +653,7 @@
             );
             const canEdit = pair === null
                 ? CAN_EDIT_TOTAL
-                : EDITABLE_PAIRS === null
-                    || EDITABLE_PAIRS.some(([brand, segment]) => brand === pair.brand && segment === pair.segment);
+                : EDITABLE_GROUPS === null || EDITABLE_GROUPS.includes(pair.brand_group);
             if (canEdit) {
                 const button = createDisplayElement('button', 'row-edit-btn edit-btn', 'შეცვლა');
                 button.type = 'button';
@@ -716,7 +672,7 @@
             currentEdit = { storeId, storeName, pair, capacity };
 
             document.getElementById('storeNameField').value = storeName;
-            document.getElementById('brandField').value = pair === null ? 'ჯამური' : pairLabel(pair.brand, pair.segment);
+            document.getElementById('brandField').value = pair === null ? 'ჯამური' : pair.brand_group;
             document.getElementById('capacityField').value = capacity;
             document.getElementById('errorMsg').textContent = '';
 
@@ -756,7 +712,7 @@
                 await apiFetch(
                     pair === null
                         ? `/stores/${storeId}/total-capacity`
-                        : `/capacities/${storeId}/${encodeURIComponent(pair.brand)}/${encodeURIComponent(pair.segment)}`,
+                        : `/capacities/${storeId}/${encodeURIComponent(pair.brand_group)}`,
                     {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -776,11 +732,7 @@
         document.getElementById('cancelBtn').addEventListener('click', closeModal);
         document.getElementById('saveBtn').addEventListener('click', saveCapacity);
         document.getElementById('retryBtn').addEventListener('click', () => loadCapacities());
-        document.getElementById('brandFilter').addEventListener('change', () => {
-            updateFilterOptions();
-            renderStores(capacitiesData);
-        });
-        document.getElementById('segmentFilter').addEventListener('change', () => renderStores(capacitiesData));
+        document.getElementById('brandFilter').addEventListener('change', () => renderStores(capacitiesData));
         document.getElementById('capacityField').addEventListener('input', () => {
             document.getElementById('errorMsg').textContent = '';
         });
