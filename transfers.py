@@ -6,7 +6,12 @@ from sqlalchemy import func, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
 
-from catalog import AGE_GROUPS, get_brands_by_age_group, is_valid_pair
+from catalog import (
+    AGE_GROUPS,
+    HIDDEN_LOCATION_CODES,
+    get_brands_by_age_group,
+    is_valid_pair,
+)
 from models import BrandCapacity, PlannedTransfer, StockSnapshot, Store, db
 from permissions import supply_chain_required
 
@@ -81,6 +86,8 @@ def transfer_options():
     destinations = []
 
     for store in stores:
+        if store.location_code in HIDDEN_LOCATION_CODES:
+            continue
 
         is_warehouse = store.type == "warehouse"
 

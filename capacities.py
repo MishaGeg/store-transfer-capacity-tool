@@ -2,7 +2,7 @@ from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
-from catalog import BRAND_SEGMENTS, is_valid_pair
+from catalog import BRAND_SEGMENTS, HIDDEN_LOCATION_CODES, is_valid_pair
 from models import BrandCapacity, StockSnapshot, Store, db
 from permissions import supply_chain_required
 
@@ -25,6 +25,8 @@ def capacity_list():
     result = []
 
     for store in stores:
+        if store.location_code in HIDDEN_LOCATION_CODES:
+            continue
         capacities = []
         for brand, segment in BRAND_SEGMENTS:
             if (store.id, brand, segment) not in stocked_pairs:

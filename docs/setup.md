@@ -129,8 +129,8 @@ Migration `27db4bdd6a21` assigns existing accounts the `supply_chain` role.
 New accounts require an explicit role. The `admin` role (migration
 `c9e2a4f6b718`) can do everything `supply_chain` can and is the only role that
 can change a store's total capacity. A `supply_chain` account can be limited to
-its own brands with `--brand-scope` (AWLAB, BAMBINO, BATA, CORSO, SCARPIERA or
-STUDIO; AWLAB also covers ECOMM Adults, BAMBINO also covers ECCO Kids and GEOX Kids). Change it later with
+its own brands with `--brand-scope` (BAMBINO, BATA, CORSO, SCARPIERA or STUDIO;
+BAMBINO also covers ECCO Kids and GEOX Kids). Change it later with
 `python -m flask --app app auth set-brand-scope <username> <scope>`, where `ALL`
 removes the limit. Migration `d3f8b2c6a14e` gives existing `supply_chain`
 accounts named after a scope (for example `bata`) that scope.

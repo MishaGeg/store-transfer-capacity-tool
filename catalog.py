@@ -1,25 +1,22 @@
 
 BRAND_SEGMENTS = (
-    ("AWLAB", "ADULTS"),
-    ("AWLAB", "KIDS"),
     ("BAMB", "KIDS"),
     ("BATA", "ADULTS"),
     ("CORSO", "ADULTS"),
     ("CORSO", "KIDS"),
     ("ECCO", "ADULTS"),
     ("ECCO", "KIDS"),
-    ("ECOMM", "ADULTS"),
     ("GEOX", "ADULTS"),
     ("GEOX", "KIDS"),
-    ("REPLAY", "ADULTS"),
     ("SCARPIERA", "ADULTS"),
     ("STUDIO", "ADULTS"),
 )
 
 AGE_GROUPS = ("ADULTS", "KIDS")
 
+HIDDEN_LOCATION_CODES = {"AW1-0105", "AW1-0186", "RE1-0101", "RE1-0186"}
+
 BRAND_SCOPES = {
-    "AWLAB": (("AWLAB", "ADULTS"), ("AWLAB", "KIDS"), ("ECOMM", "ADULTS")),
     "BAMBINO": (("BAMB", "KIDS"), ("ECCO", "KIDS"), ("GEOX", "KIDS")),
     "BATA": (("BATA", "ADULTS"),),
     "CORSO": (("CORSO", "ADULTS"), ("CORSO", "KIDS")),

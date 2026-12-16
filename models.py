@@ -43,7 +43,7 @@ class User(UserMixin, db.Model):
         ),
         db.CheckConstraint(
             "brand_scope IS NULL OR (role = 'supply_chain' AND brand_scope IN "
-            "('AWLAB', 'BAMBINO', 'BATA', 'CORSO', 'SCARPIERA', 'STUDIO'))",
+            "('BAMBINO', 'BATA', 'CORSO', 'SCARPIERA', 'STUDIO'))",
             name="check_user_brand_scope",
         ),
     )

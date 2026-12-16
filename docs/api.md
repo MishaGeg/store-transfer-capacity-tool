@@ -17,8 +17,8 @@ when the limit is exceeded. A successful login returns a role-specific
 `/view-transfers`. Management endpoints require `supply_chain` or `admin` and
 return HTTP 403 for a signed-in store manager. Setting a store's total capacity
 requires `admin` and returns HTTP 403 for every other role. A `supply_chain`
-account with a brand scope can change only its own brand capacities (AWLAB
-also covers ECOMM, BAMBINO also covers ECCO and GEOX Kids); other brands return
+account with a brand scope can change only its own brand capacities (BAMBINO
+also covers ECCO and GEOX Kids); other brands return
 HTTP 403.
 
 ## Endpoints

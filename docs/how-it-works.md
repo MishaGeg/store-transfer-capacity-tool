@@ -42,8 +42,11 @@ The allowed pairs are listed in `BRAND_SEGMENTS` in [catalog.py](../catalog.py):
 
 | Age group | Brands |
 | --- | --- |
-| `ADULTS` | AWLAB, BATA, CORSO, ECCO, ECOMM, GEOX, REPLAY, SCARPIERA, STUDIO |
-| `KIDS` | AWLAB, BAMB, CORSO, ECCO, GEOX |
+| `ADULTS` | BATA, CORSO, ECCO, GEOX, SCARPIERA, STUDIO |
+| `KIDS` | BAMB, CORSO, ECCO, GEOX |
+
+Other brands, such as AWLAB, ECOMM and REPLAY, have no brand capacity and are not
+planned. Their FOOTWEAR stock still counts toward a store's total free space.
 
 ## Transfer eligibility
 
