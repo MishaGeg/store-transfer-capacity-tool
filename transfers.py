@@ -117,7 +117,7 @@ def transfer_options():
 
 
 def recent_transfer_filter():
-    cutoff = datetime.now() - timedelta(days=5)
+    cutoff = datetime.now() - timedelta(days=3)
     return PlannedTransfer.submitted_at > cutoff
 
 

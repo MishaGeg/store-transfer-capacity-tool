@@ -121,7 +121,7 @@ def test_transfer_lists_only_return_recent_plans(logged_in_client, monkeypatch, 
     destination = Store(name="destination", type="store")
     db.session.add_all([source, destination])
     db.session.flush()
-    cutoff = now - timedelta(days=5)
+    cutoff = now - timedelta(days=3)
     plans = [
         PlannedTransfer(
             from_store_id=source.id,
