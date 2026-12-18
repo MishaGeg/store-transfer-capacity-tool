@@ -45,3 +45,17 @@ jobs:
         run: python -m flask --app app db upgrade head
       - name: Run pytest against a separate database
         run: python -m pytest
+
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the production image
+        run: docker build -t store-transfer-app:ci .
+      - name: Import the app inside the image
+        run: >-
+          docker run --rm
+          -e SECRET_KEY=ci-only
+          -e DATABASE_URL=postgresql+psycopg://ci@localhost/ci
+          store-transfer-app:ci
+          python -c "import app"
