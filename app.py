@@ -26,7 +26,7 @@ if os.environ.get("TRUST_CADDY") == "1":
 
 app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ["DATABASE_URL"]
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True}
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True, "pool_pre_ping": True}
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("APP_ENV") == "production"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=1)
@@ -81,6 +81,12 @@ def too_many_requests(error):
     return {
         "error": "Too many login attempts. Please wait a minute and try again."
     }, 429
+
+@app.errorhandler(500)
+def internal_error(error):
+    return {
+        "error": "Something went wrong on the server. Please try again."
+    }, 500
 
 app.register_blueprint(transfers_bp)
 app.register_blueprint(capacities_bp)
