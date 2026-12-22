@@ -12,10 +12,10 @@
 | Edit capacities | `/edit-capacities` | Supply chain and admin; only admin can change a store's total; brand-scoped accounts see and change only their own capacity group, in stores that stock it |
 | View planned transfers | `/public-transfers` | All roles, login required, read-only |
 
-- Saved transfer cells are locked. To change a saved transfer, delete it and submit a replacement.
+- Saved transfers stay editable in the grid. For example, changing `10` to `10+5` adds a second transfer of 5; removing a number deletes that transfer.
 - Drag store headers or row labels to reorder the grid. The order is saved in the browser's local storage.
 - The viewing page can filter incoming transfers by destination store. The filter is a display convenience, not a restriction to one manager's store. Both the page and its API require login.
-- The viewing page and the management grid show transfers submitted within the last five days.
+- The viewing page and the management grid show transfers submitted within the last three days.
 - The legacy route name `/public-transfers` refers to the view shared by all signed-in roles.
 - Supply chain and admin users see management navigation; store managers see viewing and logout only.
 
@@ -24,11 +24,11 @@
 ```text
 Available space = capacity of the capacity group
                   - current FOOTWEAR stock of every brand and age group in that capacity group
-                  - inbound planned quantities of every transfer group in it submitted in the last five days
+                  - inbound planned quantities of every transfer group in it submitted in the last three days
 ```
 
 Slippers do not count toward capacity. Outbound plans are not subtracted from
-current stock. At five days, plans stop reserving space and disappear from both
+current stock. After three days, plans stop reserving space and disappear from both
 transfer lists. Their records remain in the database. Negative available space
 indicates a shortfall.
 
@@ -116,5 +116,5 @@ Accepted rows with the same location, brand, category, and age group are summed.
 - Transfer timestamps use server-local time (Asia/Tbilisi in Docker). The API
   sends them without a timezone offset.
 - The transfer grid uses React and ReactDOM. Babel compiles its JSX in the browser. All three scripts are version-pinned on unpkg and have integrity hashes. Loading the grid depends on the CDN. [Planner template](../templates/transfers.html)
-- The UI mixes Georgian and English, including the `Adults` and `Kids` labels.
+- The UI mixes Georgian and English.
 - Deleting a plan permanently removes it from the app without an audit record.

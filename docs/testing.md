@@ -39,3 +39,5 @@ The [workflow](../.github/workflows/tests.yml) starts a disposable PostgreSQL
 service. It runs `flask db upgrade head` in the service's empty `postgres`
 database, then runs pytest against `store_transfer_test`. This checks the
 migration path from an empty database independently of the pytest fixtures.
+A second job builds the production Docker image and imports the app inside it,
+so a module missing from the image fails the workflow.

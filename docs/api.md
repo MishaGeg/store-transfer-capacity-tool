@@ -30,10 +30,10 @@ other groups return HTTP 403.
 | POST | `/logout` | End the login session |
 | GET | `/stores` | List stores and warehouses |
 | GET | `/transfer-options?brand_group=ECCO%20ADULTS` | Get eligible locations; each destination has `free_space`, `capacity`, `total_free_space` and `total_capacity` |
-| GET | `/transfers` | List planned transfers from the last five days |
+| GET | `/transfers` | List planned transfers from the last three days |
 | POST | `/transfers` | Submit a batch of planned transfers |
 | DELETE | `/transfers/<id>` | Permanently delete a planned transfer |
-| GET | `/view-transfers` | View transfers from the last five days with source and destination names |
+| GET | `/view-transfers` | View transfers from the last three days with source and destination names |
 | GET | `/capacities` | List capacity group capacities by location |
 | PUT | `/capacities/<store_id>/<brand_group>` | Set a capacity group's capacity with `{"capacity": 125}`, e.g. `/capacities/3/BATABAMBINO` |
 | PUT | `/stores/<store_id>/total-capacity` | Admin only: set a store's total footwear capacity with `{"capacity": 9500}` |
