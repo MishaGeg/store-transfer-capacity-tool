@@ -446,7 +446,7 @@
             <button type="button" class="action-btn" id="retryBtn">ხელახლა ცდა</button>
         </div>
 
-        <div id="storesContainer" class="stores-grid">
+        <div id="storesContainer" class="stores-grid" data-can-edit-total='{{ can_edit_total | tojson }}' data-editable-groups='{{ editable_groups | tojson }}'>
             <div class="loading">იტვირთება მონაცემები...</div>
         </div>
     </div>
@@ -486,8 +486,9 @@
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
         let capacitiesData = [];
         let currentEdit = null;
-        const CAN_EDIT_TOTAL = {{ can_edit_total | tojson }};
-        const EDITABLE_GROUPS = {{ editable_groups | tojson }};
+        const pageData = document.getElementById('storesContainer').dataset;
+        const CAN_EDIT_TOTAL = JSON.parse(pageData.canEditTotal);
+        const EDITABLE_GROUPS = JSON.parse(pageData.editableGroups);
         const ALLOW_ALL_FILTER = CAN_EDIT_TOTAL;
         const GROUP_ORDER = ['BATABAMBINO', 'CORSO', 'ECCO ADULTS', 'GEOX ADULTS', 'SCARPIERA', 'STUDIO'];
 

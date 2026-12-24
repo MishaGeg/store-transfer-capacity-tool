@@ -175,7 +175,7 @@ def test_only_admin_can_change_total_capacity(logged_in_client):
 def test_capacities_page_shows_total_edit_only_to_admin(request, fixture, expected):
     response = request.getfixturevalue(fixture).get("/edit-capacities")
     html = response.get_data(as_text=True)
-    assert f"const CAN_EDIT_TOTAL = {expected};" in html
+    assert f"data-can-edit-total='{expected}'" in html
 
 
 def test_corso_only_store_keeps_capacity_and_total_as_one_number(admin_client):
@@ -409,11 +409,11 @@ def test_brand_user_can_change_only_own_groups(client, brand_scope, allowed, blo
 
 
 def test_capacities_page_lists_editable_groups(client, logged_in_client):
-    assert "const EDITABLE_GROUPS = null;" in logged_in_client.get("/edit-capacities").get_data(as_text=True)
+    assert "data-editable-groups='null'" in logged_in_client.get("/edit-capacities").get_data(as_text=True)
     logged_in_client.post("/logout")
     login_brand_user(client, "BATA")
     html = client.get("/edit-capacities").get_data(as_text=True)
-    assert 'const EDITABLE_GROUPS = ["BATABAMBINO"];' in html
+    assert "data-editable-groups='[\"BATABAMBINO\"]'" in html
 
 
 def test_brand_user_sees_only_stores_with_own_groups(client):
