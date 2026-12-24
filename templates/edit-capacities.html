@@ -459,18 +459,18 @@
             </div>
 
             <div class="form-group">
-                <label>მაღაზია</label>
+                <label for="storeNameField">მაღაზია</label>
                 <input type="text" id="storeNameField" readonly>
             </div>
 
             <div class="form-group">
-                <label>ბრენდი</label>
+                <label for="brandField">ბრენდი</label>
                 <input type="text" id="brandField" readonly>
             </div>
 
             <div class="form-group">
-                <label>ტევადობა</label>
-                <input type="number" id="capacityField" min="0" max="2147483647" step="1" placeholder="Enter capacity">
+                <label for="capacityField">ტევადობა</label>
+                <input type="number" id="capacityField" min="0" max="2147483647" step="1" placeholder="შეიყვანეთ ტევადობა">
                 <div class="error-msg" id="errorMsg"></div>
             </div>
 
@@ -507,13 +507,13 @@
                 data = await response.json();
             } catch (err) {
                 if (!response.ok) {
-                    throw new Error(`Request failed: ${response.status}`);
+                    throw new Error(`მოთხოვნა ვერ შესრულდა: ${response.status}`);
                 }
-                throw new Error('Server returned an invalid response.');
+                throw new Error('სერვერმა არასწორი პასუხი დააბრუნა.');
             }
 
             if (!response.ok) {
-                throw new Error(data?.error || `Request failed: ${response.status}`);
+                throw new Error(data?.error || `მოთხოვნა ვერ შესრულდა: ${response.status}`);
             }
 
             return data;
@@ -532,7 +532,7 @@
         async function fetchCapacities() {
             const data = await apiFetch('/capacities');
             if (!Array.isArray(data)) {
-                throw new Error('Server returned an invalid response.');
+                throw new Error('სერვერმა არასწორი პასუხი დააბრუნა.');
             }
             return data;
         }
@@ -602,7 +602,7 @@
 
             if (!Array.isArray(data) || data.length === 0) {
                 container.appendChild(createDisplayElement(
-                    'div', 'empty-state', 'No capacity data available.'
+                    'div', 'empty-state', 'ტევადობის მონაცემები არ არის.'
                 ));
                 return;
             }
@@ -698,11 +698,11 @@
             const capacity = Number(newCapacity);
 
             if (newCapacity.trim() === '' || !Number.isInteger(capacity) || capacity < 0) {
-                errorMsg.textContent = 'Enter a non-negative whole number.';
+                errorMsg.textContent = 'შეიყვანეთ მთელი რიცხვი, 0 ან მეტი.';
                 return;
             }
             if (capacity > 2147483647) {
-                errorMsg.textContent = 'Capacity cannot exceed 2147483647.';
+                errorMsg.textContent = 'ტევადობა არ უნდა აღემატებოდეს 2147483647-ს.';
                 return;
             }
 
@@ -711,7 +711,7 @@
             const { storeId, pair } = currentEdit;
 
             if (!storeId) {
-                errorMsg.textContent = 'Store ID not found.';
+                errorMsg.textContent = 'მაღაზია ვერ მოიძებნა.';
                 return;
             }
 
@@ -728,9 +728,11 @@
                 );
 
                 closeModal();
-                await loadCapacities('ტევადობა შენახულია, მაგრამ სიის განახლება ვერ მოხერხდა. ნაჩვენები მონაცემები შეიძლება მოძველებული იყოს. სცადეთ ხელახლა.');
+                await loadCapacities('ტევადობა შენახულია, მაგრამ მონაცემების განახლება ვერ მოხერხდა. სცადეთ ხელახლა.');
             } catch (err) {
-                errorMsg.textContent = err.message || 'Network error. Try again.';
+                errorMsg.textContent = err instanceof TypeError
+                    ? 'სერვერთან კავშირი ვერ დამყარდა. სცადეთ ხელახლა.'
+                    : err.message;
             }
         }
 
